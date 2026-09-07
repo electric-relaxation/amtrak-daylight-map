@@ -1,0 +1,12 @@
+{
+ "$schema": "node_modules/wrangler/config-schema.json",
+ "name": "amtrak-daylight-map",
+ "main": "cloudflare-worker.ts",
+ "compatibility_date": "2026-09-01",
+ "workers_dev": true,
+ "routes": [
+  {"pattern": "electricrelaxation.com/amtrak-map", "zone_name": "electricrelaxation.com"},
+  {"pattern": "electricrelaxation.com/amtrak-map/*", "zone_name": "electricrelaxation.com"}
+ ],
+ "assets": {"directory": "./dist-cloudflare", "binding": "ASSETS"}
+}

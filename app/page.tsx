@@ -1,0 +1,823 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { geoAlbers } from 'd3-geo';
+import {
+  Sun,
+  Moon,
+  TrainFront,
+  ArrowUpRight,
+  Plus,
+  Minus,
+  Maximize,
+  X,
+  ChevronRight,
+  Info,
+} from 'lucide-react';
+import { registerMapTools } from '@/lib/webmcp';
+import { Slider } from '@/components/ui/slider';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  type Data,
+  type Trip,
+  available,
+  serviceEpoch,
+  timeAt,
+  altitude,
+  lightColor,
+  lightName,
+  clockTime,
+  iso,
+  active,
+} from '@/lib/daylight';
+const project = geoAlbers().scale(1100).translate([500, 320]);
+type Sample = { x: number; y: number; lon: number; lat: number; sec: number };
+type DrawTrip = { trip: Trip; points: Sample[] };
+const tripKey = (t: Trip) =>
+  [t.number, t.stops[0][0], t.stops.at(-1)![0]].join('|');
+const clean = (s: string) =>
+  s.replace(/ Amtrak (Station|Stop)/g, '').replace(/ Union Station/g, '');
+function Choice({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <Select
+      value={value}
+      onValueChange={(v) => v && onChange(v)}
+      items={options}
+    >
+      <SelectTrigger aria-label={label} className="choice">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+export default function Home() {
+  const [data, setData] = useState<Data | null>(null),
+    [states, setStates] = useState<{ name: string; path: string }[]>([]),
+    [error, setError] = useState('');
+  const [date, setDate] = useState('2026-09-07'),
+    [dark, setDark] = useState(true),
+    [ew, setEW] = useState('west'),
+    [ns, setNS] = useState('south');
+  const [selected, setSelected] = useState(''),
+    [picks, setPicks] = useState<Record<string, string>>({}),
+    [stop, setStop] = useState(''),
+    [about, setAbout] = useState(false);
+  const sampleCache = useRef(new Map<string, DrawTrip>());
+  const [view, setView] = useState({ k: 1, x: 0, y: 0 }),
+    [hover, setHover] = useState<{
+      x: number;
+      y: number;
+      routes: string[];
+      station?: string;
+    } | null>(null);
+  const live = useRef({ date, ew, ns, selected, data });
+  live.current = { date, ew, ns, selected, data };
+  useEffect(
+    () =>
+      registerMapTools(
+        (p) => {
+          if (
+            p.routeId &&
+            !live.current.data?.routes.some((r) => r.id === p.routeId)
+          )
+            throw Error('Unknown route ID');
+          setDate(p.date);
+          if (p.routeId !== undefined) setSelected(p.routeId);
+          if (p.eastWest) setEW(p.eastWest);
+          if (p.northSouth) setNS(p.northSouth);
+          setStop('');
+        },
+        () => ({
+          date: live.current.date,
+          eastWest: live.current.ew,
+          northSouth: live.current.ns,
+          routeId: live.current.selected,
+          routes: live.current.data?.routes,
+        }),
+      ),
+    [],
+  );
+  const canvas = useRef<HTMLCanvasElement>(null),
+    mapbox = useRef<HTMLDivElement>(null),
+    drag = useRef<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      moved: boolean;
+    } | null>(null);
+  useEffect(() => {
+    Promise.all([
+      fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/data/amtrak.json`).then(
+        (r) => {
+          if (!r.ok) throw Error();
+          return r.json();
+        },
+      ),
+      fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/data/states.json`).then(
+        (r) => {
+          if (!r.ok) throw Error();
+          return r.json();
+        },
+      ),
+    ])
+      .then(([d, s]) => {
+        setData(d as Data);
+        setStates(s as { name: string; path: string }[]);
+        const today = iso(new Date());
+        setDate(today);
+      })
+      .catch(() =>
+        setError(
+          'The map data could not be loaded. Please reload to try again.',
+        ),
+      );
+    setDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+  const choices = useMemo(
+    () =>
+      data
+        ? Object.fromEntries(
+            data.routes.map((r) => [r.id, available(data, r.id, date, ew, ns)]),
+          )
+        : {},
+    [data, date, ew, ns],
+  );
+  const shown = useMemo(
+    () =>
+      data
+        ? data.routes.flatMap((r) => {
+            const t =
+              choices[r.id]?.find((t) => tripKey(t) === picks[r.id]) ||
+              choices[r.id]?.[0];
+            return t ? [t] : [];
+          })
+        : [],
+    [data, choices, picks],
+  );
+  const trip = shown.find((t) => t.route === selected);
+  const route = data?.routes.find((r) => r.id === selected);
+  const epoch = useMemo(
+    () => serviceEpoch(date, data?.meta.timezone || 'America/New_York'),
+    [date, data],
+  );
+  const drawn = useMemo<DrawTrip[]>(
+    () =>
+      !data
+        ? []
+        : shown.map((trip) => {
+            const cached = sampleCache.current.get(trip.id);
+            if (cached) return cached;
+            const shape = data.shapes[trip.shape];
+            const points: Sample[] = [];
+            const start = trip.stops[0][3],
+              end = trip.stops.at(-1)![3];
+            for (let i = 1; i < shape.length; i++) {
+              const a = shape[i - 1],
+                b = shape[i];
+              if (b[2] < start || a[2] > end) continue;
+              const n = Math.max(1, Math.ceil((b[2] - a[2]) / 2));
+              for (let j = 0; j < n; j++) {
+                const f = j / n,
+                  km = a[2] + (b[2] - a[2]) * f;
+                if (km < start || km > end) continue;
+                const lon = a[0] + (b[0] - a[0]) * f,
+                  lat = a[1] + (b[1] - a[1]) * f;
+                const [x, y] = project([lon, lat])!;
+                points.push({ x, y, lon, lat, sec: timeAt(trip, km) });
+              }
+            }
+            const last = data.stops[trip.stops.at(-1)![0]],
+              xy = project([last.lon, last.lat])!;
+            points.push({
+              x: xy[0],
+              y: xy[1],
+              lon: last.lon,
+              lat: last.lat,
+              sec: trip.stops.at(-1)![1],
+            });
+            const entry = { trip, points };
+            if (sampleCache.current.size > 256) sampleCache.current.clear();
+            sampleCache.current.set(trip.id, entry);
+            return entry;
+          }),
+    [data, shown],
+  );
+  const colors = useMemo(
+    () =>
+      drawn.map((d) =>
+        d.points.map((p) =>
+          lightColor(altitude(epoch, p.sec, p.lon, p.lat), dark),
+        ),
+      ),
+    [drawn, epoch, dark],
+  );
+  const stationIds = useMemo(
+    () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
+    [shown],
+  );
+  useEffect(() => {
+    const el = canvas.current,
+      box = mapbox.current;
+    if (!el || !box || !data) return;
+    function render() {
+      if (!el || !box || !data) return;
+      const w = box.clientWidth,
+        h = box.clientHeight,
+        dpr = window.devicePixelRatio || 1;
+      el.width = w * dpr;
+      el.height = h * dpr;
+      const c = el.getContext('2d')!;
+      c.scale(dpr, dpr);
+      c.clearRect(0, 0, w, h);
+      const scale = Math.min(w / 1000, h / 640);
+      const ox = (w - 1000 * scale) / 2,
+        oy = (h - 640 * scale) / 2;
+      c.translate(ox + view.x * scale, oy + view.y * scale);
+      c.scale(scale * view.k, scale * view.k);
+      c.fillStyle = dark ? '#17252f' : '#e5ebee';
+      c.strokeStyle = dark ? '#34434d' : '#bccbd2';
+      c.lineWidth = 0.7 / view.k;
+      states.forEach((s) => {
+        const p = new Path2D(s.path);
+        c.fill(p);
+        c.stroke(p);
+      });
+      const order = drawn
+        .map((d, i) => i)
+        .sort(
+          (a, b) =>
+            Number(drawn[a].trip.route === selected) -
+            Number(drawn[b].trip.route === selected),
+        );
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      for (const idx of order) {
+        const { trip, points } = drawn[idx];
+        c.globalAlpha = selected && trip.route !== selected ? 0.22 : 1;
+        c.lineWidth = (trip.route === selected ? 3.8 : 2.5) / view.k;
+        // A contrasting casing keeps yellow and blue legible over borders in either theme.
+        c.strokeStyle = dark ? '#09151e' : '#f9fcff';
+        c.beginPath();
+        points.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+        c.lineWidth += 1.8 / view.k;
+        c.stroke();
+        c.lineWidth -= 1.8 / view.k;
+        for (let i = 1; i < points.length; i++) {
+          c.strokeStyle = colors[idx][i];
+          c.beginPath();
+          c.moveTo(points[i - 1].x, points[i - 1].y);
+          c.lineTo(points[i].x, points[i].y);
+          c.stroke();
+        }
+      }
+      c.globalAlpha = 1;
+      const selStops = new Set(trip?.stops.map((s) => s[0]));
+      for (const id of stationIds) {
+        const s = data.stops[id],
+          p = project([s.lon, s.lat])!;
+        const focus = selStops.has(id);
+        c.globalAlpha = selected && !focus ? 0.22 : 1;
+        c.beginPath();
+        c.arc(p[0], p[1], (focus ? 2.7 : 1.65) / view.k, 0, Math.PI * 2);
+        c.fillStyle = dark ? '#17252f' : '#ffffff';
+        c.fill();
+        c.lineWidth = 0.9 / view.k;
+        c.strokeStyle = dark ? '#ced9df' : '#344754';
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+      if (stop && data.stops[stop]) {
+        const s = data.stops[stop],
+          p = project([s.lon, s.lat])!;
+        c.beginPath();
+        c.arc(p[0], p[1], 6 / view.k, 0, Math.PI * 2);
+        c.strokeStyle = dark ? '#ffd152' : '#956414';
+        c.lineWidth = 2 / view.k;
+        c.stroke();
+        c.font = `${14 / view.k}px Arial`;
+        c.lineWidth = 4 / view.k;
+        c.strokeStyle = dark ? '#0c1923' : '#eff4f6';
+        c.strokeText(clean(s.name), p[0] + 10 / view.k, p[1] - 8 / view.k);
+        c.fillStyle = dark ? '#e8eef1' : '#182d3c';
+        c.fillText(clean(s.name), p[0] + 10 / view.k, p[1] - 8 / view.k);
+      }
+    }
+    render();
+    const observer = new ResizeObserver(render);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [
+    drawn,
+    colors,
+    data,
+    states,
+    view,
+    dark,
+    selected,
+    trip,
+    stationIds,
+    stop,
+  ]);
+  const year = Number(date.slice(0, 4)),
+    day = Math.round(
+      (Date.parse(date + 'T12:00:00Z') - Date.UTC(year, 0, 1, 12)) / 86400000,
+    ),
+    days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
+  const preview =
+    !!data &&
+    (date.replaceAll('-', '') < data.meta.validFrom ||
+      date.replaceAll('-', '') > data.meta.validTo);
+  function choose(id: string) {
+    setSelected(id);
+    setStop('');
+    setHover(null);
+  }
+  function zoom(factor: number) {
+    setView((v) => {
+      const k = Math.max(1, Math.min(8, v.k * factor)),
+        r = k / v.k;
+      return {
+        k,
+        x: k === 1 ? 0 : 500 - (500 - v.x) * r,
+        y: k === 1 ? 0 : 320 - (320 - v.y) * r,
+      };
+    });
+  }
+  function hit(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!mapbox.current || !data) return;
+    const rect = mapbox.current.getBoundingClientRect(),
+      scale = Math.min(rect.width / 1000, rect.height / 640);
+    const x =
+        ((e.clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale -
+          view.x) /
+        view.k,
+      y =
+        ((e.clientY - rect.top - (rect.height - 640 * scale) / 2) / scale -
+          view.y) /
+        view.k;
+    const radius = 10 / (scale * view.k);
+    const near = drawn
+      .filter((d) =>
+        d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
+      )
+      .map((d) => d.trip.route);
+    const station = stationIds.find((id) => {
+      const s = data.stops[id],
+        p = project([s.lon, s.lat])!;
+      return Math.hypot(p[0] - x, p[1] - y) < radius * 0.7;
+    });
+    const found =
+      near.length || station
+        ? {
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+            routes: near,
+            station,
+          }
+        : null;
+    setHover(found);
+    return found;
+  }
+  return (
+    <main className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-icon">
+            <TrainFront size={23} />
+          </span>
+          <div>
+            <span className="eyebrow">ELECTRIC RELAXATION</span>
+            <h1>Amtrak Daylight Map</h1>
+          </div>
+        </div>
+        <div className="header-actions">
+          <span className="prototype">A window-seat perspective</span>
+          <button
+            className="icon-button"
+            aria-label="About the map"
+            onClick={() => setAbout(!about)}
+          >
+            <Info size={20} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label={dark ? 'Use light mode' : 'Use dark mode'}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
+        </div>
+      </header>
+      <div className="workspace">
+        <aside className="route-panel">
+          <div className="panel-top">
+            <div className="eyebrow">PLAN YOUR VIEW</div>
+            <h2>{route ? route.name : 'Follow the daylight.'}</h2>
+            <p>
+              {route
+                ? 'Choose a train to see the light along its journey.'
+                : 'Explore the light along America’s railways.'}
+            </p>
+          </div>
+          <div className="directions">
+            <label>Travel direction</label>
+            <div className="direction-grid">
+              <Choice
+                label="East or west"
+                value={ew}
+                onChange={(v) => {
+                  setEW(v);
+                  setStop('');
+                }}
+                options={[
+                  { value: 'west', label: '← Westbound' },
+                  { value: 'east', label: 'Eastbound →' },
+                ]}
+              />
+              <Choice
+                label="North or south"
+                value={ns}
+                onChange={(v) => {
+                  setNS(v);
+                  setStop('');
+                }}
+                options={[
+                  { value: 'south', label: '↓ Southbound' },
+                  { value: 'north', label: '↑ Northbound' },
+                ]}
+              />
+            </div>
+          </div>
+          {route && (
+            <button className="back" onClick={() => choose('')}>
+              <X size={15} /> Show all routes
+            </button>
+          )}
+          {!route ? (
+            <div className="route-list">
+              <div className="list-heading">
+                ROUTES <span>{shown.length}</span>
+              </div>
+              {data?.routes.map((r) => (
+                <button
+                  key={r.id}
+                  className="route-row"
+                  onClick={() => choose(r.id)}
+                >
+                  <span className="route-mark" />
+                  <span>{r.name}</span>
+                  <ChevronRight size={15} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="route-detail">
+              {trip ? (
+                <>
+                  <label>Scheduled train</label>
+                  <Choice
+                    label="Train departure"
+                    value={trip.id}
+                    onChange={(v) => {
+                      setPicks({
+                        ...picks,
+                        [selected]: tripKey(
+                          choices[selected].find((t) => t.id === v)!,
+                        ),
+                      });
+                      setStop('');
+                    }}
+                    options={choices[selected].map((t) => ({
+                      value: t.id,
+                      label: `${t.number} · ${clean(data!.stops[t.stops[0][0]].name)} → ${t.headsign} · ${clockTime(epoch, t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
+                    }))}
+                  />
+                  <div className="trip-summary">
+                    <span>TRAIN {trip.number}</span>
+                    <strong>{trip.direction}bound</strong>
+                  </div>
+                  {!active(data!, trip, date) && (
+                    <p className="notice">
+                      No scheduled train in this direction on this date. Showing
+                      a representative timetable for a daylight preview.
+                    </p>
+                  )}
+                  <div className="stop-list">
+                    {trip.stops.map((s, i) => {
+                      const station = data!.stops[s[0]],
+                        a = altitude(epoch, s[1], station.lon, station.lat);
+                      return (
+                        <button
+                          className={
+                            'stop-row ' + (stop === s[0] ? 'selected' : '')
+                          }
+                          key={s[0] + i}
+                          onClick={() => setStop(s[0])}
+                        >
+                          <span
+                            className="stop-dot"
+                            style={{ background: lightColor(a, dark) }}
+                          />
+                          <span>
+                            <strong>{clean(station.name)}</strong>
+                            <small>
+                              {clockTime(
+                                epoch,
+                                i === 0 ? s[2] : s[1],
+                                station.tz,
+                              )}{' '}
+                              · {lightName(a)} ·{' '}
+                              {new Intl.DateTimeFormat('en-US', {
+                                timeZone: station.tz,
+                                month: 'short',
+                                day: 'numeric',
+                              }).format(new Date(epoch + s[1] * 1000))}
+                            </small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <p className="notice">
+                  No complete track geometry is available for this route in the
+                  selected direction.
+                </p>
+              )}
+            </div>
+          )}
+          <div className="panel-foot">
+            <span className="status-dot" /> Published schedules · Estimated
+            light
+          </div>
+        </aside>
+        <section className="map-section" aria-label="Interactive daylight map">
+          <div className="map-heading">
+            <span className="eyebrow">THE CONTIGUOUS UNITED STATES</span>
+            <span>{selected ? 'Route in focus' : 'Amtrak rail network'}</span>
+          </div>
+          <div className="mapbox" ref={mapbox}>
+            <canvas
+              ref={canvas}
+              aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  vx: view.x,
+                  vy: view.y,
+                  moved: false,
+                };
+              }}
+              onPointerMove={(e) => {
+                const d = drag.current;
+                if (d) {
+                  const box = mapbox.current!;
+                  const scale = Math.min(
+                    box.clientWidth / 1000,
+                    box.clientHeight / 640,
+                  );
+                  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)
+                    d.moved = true;
+                  setView({
+                    ...view,
+                    x: d.vx + (e.clientX - d.x) / scale,
+                    y: d.vy + (e.clientY - d.y) / scale,
+                  });
+                  setHover(null);
+                } else hit(e);
+              }}
+              onPointerUp={(e) => {
+                if (!drag.current?.moved) {
+                  const h = hit(e);
+                  if (h?.routes.length === 1) choose(h.routes[0]);
+                  if (h?.station) setStop(h.station);
+                }
+                drag.current = null;
+              }}
+              onPointerCancel={() => {
+                drag.current = null;
+              }}
+            />
+            {!data && (
+              <div className="map-message" role="status">
+                {error || 'Loading Amtrak routes and schedules…'}
+              </div>
+            )}
+            {hover && (
+              <div
+                className="map-tooltip"
+                style={{
+                  left: Math.min(
+                    hover.x + 14,
+                    (mapbox.current?.clientWidth || 800) - 250,
+                  ),
+                  top: Math.max(12, hover.y - 60),
+                }}
+              >
+                {hover.station && (
+                  <strong>{clean(data!.stops[hover.station].name)}</strong>
+                )}
+                {hover.routes.map((id) => (
+                  <button key={id} onClick={() => choose(id)}>
+                    {data!.routes.find((r) => r.id === id)?.name}
+                    <ArrowUpRight size={13} />
+                  </button>
+                ))}
+                {hover.routes.length > 1 && (
+                  <small>Shared track · select a route to focus</small>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="map-tools">
+            <button aria-label="Zoom in" onClick={() => zoom(1.4)}>
+              <Plus size={18} />
+            </button>
+            <button aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>
+              <Minus size={18} />
+            </button>
+            <button
+              aria-label="Reset map view"
+              onClick={() => setView({ k: 1, x: 0, y: 0 })}
+            >
+              <Maximize size={17} />
+            </button>
+          </div>
+          <div className="map-bottom">
+            <div className="legend">
+              <span>
+                <i className="night" /> Night
+              </span>
+              <span>
+                <i className="twilight" /> Twilight
+              </span>
+              <span>
+                <i className="daylight" /> Daylight
+              </span>
+            </div>
+            <span className="map-hint">
+              Drag to pan · Select a route to explore
+            </span>
+          </div>
+        </section>
+      </div>
+      <footer className="datebar">
+        <div className="date-title">
+          <span className="eyebrow">DEPARTURE DATE</span>
+          <input
+            aria-label="Departure date"
+            type="date"
+            min="2000-01-01"
+            max="2100-12-31"
+            value={date}
+            onChange={(e) => {
+              if (e.target.value && e.target.validity.valid)
+                setDate(e.target.value);
+            }}
+          />
+          <span className="date-status">
+            {preview
+              ? 'Seasonal preview · timetable may change'
+              : 'Within feed validity'}
+          </span>
+        </div>
+        <div className="year-slider">
+          <Slider
+            aria-label="Day of year"
+            value={[day]}
+            min={0}
+            max={days - 1}
+            step={1}
+            onValueChange={(v) =>
+              setDate(
+                iso(
+                  new Date(
+                    Date.UTC(
+                      year,
+                      0,
+                      1 + Number(Array.isArray(v) ? v[0] : v),
+                      12,
+                    ),
+                  ),
+                ),
+              )
+            }
+          />
+          <div className="months">
+            {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'
+              .split(' ')
+              .map((m) => (
+                <span key={m}>{m}</span>
+              ))}
+          </div>
+        </div>
+        <div className="seasons">
+          {[
+            ['Spring', '03-20'],
+            ['Summer', '06-21'],
+            ['Fall', '09-22'],
+            ['Winter', '12-21'],
+          ].map(([name, d]) => (
+            <button
+              key={name}
+              className={date.endsWith(d) ? 'active' : ''}
+              onClick={() => setDate(`${year}-${d}`)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </footer>
+      {about && (
+        <div className="about-panel">
+          <button
+            className="icon-button"
+            aria-label="Close map information"
+            onClick={() => setAbout(false)}
+          >
+            <X size={18} />
+          </button>
+          <h2>Light along the journey</h2>
+          <p>
+            Color shows the sun’s elevation when a scheduled train passes each
+            point. Yellow is daylight, pink is twilight, and blue is night.
+            Times between stations are estimated by distance along the actual
+            rail path.
+          </p>
+          <p>
+            Each route shows one train in its primary east–west or north–south
+            direction. Select a route to change trains. Shared tracks can carry
+            different daylight colors; focus a route to bring its train to the
+            front.
+          </p>
+          <p>
+            Season buttons use approximate Northern Hemisphere equinox and
+            solstice dates. A seasonal preview reuses a published timetable when
+            service on the chosen date is unavailable or outside the feed’s
+            stated validity.
+          </p>
+          <p>
+            {data?.meta.omittedTrips.length} timetable entries without complete
+            matching geometry are omitted. Some missing paths reuse published
+            Amtrak track segments between the same stations.
+          </p>
+          <p>
+            Amtrak feed: {data?.meta.version}. This is a planning visualization,
+            not live tracking. Delays, terrain, weather, and tunnels are not
+            modeled.
+          </p>
+          <p>
+            <a
+              href="https://content.amtrak.com/content/gtfs/GTFS.zip"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Amtrak schedule data
+            </a>{' '}
+            ·{' '}
+            <a
+              href="https://github.com/topojson/us-atlas"
+              target="_blank"
+              rel="noreferrer"
+            >
+              US Census boundaries
+            </a>{' '}
+            ·{' '}
+            <a href="https://www.amtrak.com" target="_blank" rel="noreferrer">
+              Check your train
+            </a>
+          </p>
+        </div>
+      )}
+    </main>
+  );
+}

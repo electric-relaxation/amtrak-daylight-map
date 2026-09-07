@@ -1,0 +1,97 @@
+# Amtrak Daylight Map
+
+A prototype for Electric Relaxation: explore sunlight along actual Amtrak tracks, choose travel directions and trains, and scrub through the year. Everything runs in the visitor's browser. No database, paid map API, accounts, or application server is needed.
+
+## Quick start
+
+Install Node.js 24 LTS. Python 3 is only needed when refreshing schedules.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed in the terminal. The map is available at `/` and `/amtrak-map`. To check it:
+
+```sh
+npm test
+npm run typecheck
+npm run build
+```
+
+The normal build produces a portable static site in `dist/client`. `.openai/hosting.json` identifies the private Sites preview; it contains no secrets.
+
+## Why this stack
+
+| Choice | Reason |
+| --- | --- |
+| TypeScript + React | Common tooling, clear data types, straightforward interactive controls. |
+| Vite/Vinext static export | The Sites starter's build tool; the deployed app is just HTML, CSS, JavaScript, and JSON. No server framework must run in production. |
+| Canvas + D3 geographic projection | Draw tens of thousands of short colored track segments without thousands of DOM elements or paid map tiles. |
+| SunCalc | Calculates solar altitude at each position and passage time. Version 2 returns degrees. |
+| Python standard library | Downloads and compiles GTFS without Python package setup. |
+| Cloudflare Workers Static Assets | Fits the existing Cloudflare domain and isolates this app under `/amtrak-map`. Static asset requests are free. |
+
+## Interface decisions
+
+| Open question | Options considered | Recommendation implemented |
+| --- | --- | --- |
+| Station names | All labels, zoom-dependent labels, hover/tap | Dots with names on hover/tap; selecting a station in the route panel highlights and labels it. The panel is the keyboard-accessible alternative to the canvas. |
+| Route names | Labels on every line, a color legend, a route list | A route list and map tooltips. Colors remain reserved for sunlight. Select a route for its train picker and stop timetable. |
+| Overlapping tracks | Parallel offset lines, alternating stripes, focus selection | Focus selection: the selected route is drawn on top and other routes fade. At shared track, the tooltip lists nearby routes. Parallel offsets add geographic ambiguity and crowd the Northeast at national scale. |
+| Control placement | Floating panels, fixed sidebar, a single mobile drawer | Desktop sidebar for routes and trains; bottom date controls. On mobile the map comes first, the route panel sits below, and date controls stay at the bottom while scrolling. |
+| Schedule refresh | Live requests from every browser, server database, scheduled static rebuild | Download once daily, validate, rebuild, deploy. A failed update leaves the last successful deployment running. |
+
+## Data and calculation
+
+- Source: [Amtrak's official GTFS feed](https://content.amtrak.com/content/gtfs/GTFS.zip). Current snapshot version and validity dates are stored in `public/data/amtrak.json` and shown in map information.
+- Includes 46 Amtrak-operated rail routes. Excludes Thruway buses and independently operated commuter services; the separate VIA-operated Maple Leaf portion is not included.
+- Track shapes are simplified with a small geographic tolerance (roughly 80 m in latitude), retaining rail alignment rather than connecting station dots. A uniform maximum 2 km sampling interval fills long geometry gaps for smooth color changes.
+- Station times use the agency timezone (America/New_York), not each station's local clock. The service-day epoch follows the GTFS noon-minus-12-hours rule so DST transitions and times above 24:00 remain valid. Station labels are converted to the station's timezone and show the local calendar date.
+- Movement is interpolated by track distance from departure at one stop to arrival at the next. Dwell is excluded from travel time. This is an estimate of passage time, not live train location.
+- Daylight is solar altitude >= 0 degrees. Twilight is -6 to 0 degrees. Colors blend continuously through twilight and the first 6 degrees above the horizon. Terrain, cloud, tunnels, and train delays are not modeled.
+- Service calendars and date exceptions are respected. If no train operates in the selected direction/date, an explicitly labeled representative timetable is used for seasonal comparison. Dates outside the feed's declared validity are always marked as seasonal previews, even when a future calendar entry exists.
+- Directions use each trip's dominant endpoint displacement, not Amtrak's inconsistent `direction_id` numbering. One train is displayed per named route. Branch destinations are choices in the train picker, not simultaneous traces.
+- Published shapes are checked against scheduled stops. Missing or truncated shapes can reuse validated Amtrak track segments between the same stations. These trips are marked `geometryReused`; this assumes the same track alignment between those stations. The current snapshot reconstructs 157 such trips and omits 61 that cannot be matched. All 46 named routes still have at least one mapped train. Exact counts are in snapshot metadata.
+- [US Atlas](https://github.com/topojson/us-atlas) supplies Census-derived state outlines. This is a contiguous-US map; Canadian terminal extensions are drawn beyond the US boundary without a Canadian basemap.
+
+Refresh manually:
+
+```sh
+npm run data:update
+npm test
+npm run build:cloudflare
+```
+
+For reproducible offline import: `python3 scripts/update-data.py --zip /path/to/GTFS.zip`. The importer records the source SHA-256, timestamp, validity, omissions, and recovery counts. It writes the new snapshot atomically after validation. Keep the downloaded ZIP if you need to reproduce a historical snapshot exactly.
+
+## Put it at electricrelaxation.com/amtrak-map
+
+Your existing website stays with its current host. DNS cannot route an individual URL path; a Cloudflare Worker route does that. The prepared configuration intercepts only these paths:
+
+- `electricrelaxation.com/amtrak-map`
+- `electricrelaxation.com/amtrak-map/*`
+
+All JavaScript, CSS, and map data for this deployment live under `/amtrak-map/`, avoiding root-level file conflicts with your existing website.
+
+1. In Cloudflare, verify the domain uses Cloudflare nameservers and the existing website's DNS record is **proxied** (orange cloud). Keep its existing origin target. Registering a domain at Cloudflare alone is not the same as enabling proxying for the website record.
+2. From this project folder run `npx wrangler login` and sign in to the Cloudflare account that owns the domain.
+3. Run `npm run build:cloudflare`. This creates `dist-cloudflare` and verifies the mounted asset URLs.
+4. Run `npm run deploy:cloudflare`. This publishes the app and installs the two explicit routes from `wrangler.cloudflare.jsonc`. It does not replace the website's DNS destination. Review any pre-existing Worker on these same paths before running this command.
+5. Open `https://electricrelaxation.com/amtrak-map/` and confirm both the map and the original homepage work.
+
+**This account connection and custom-domain deployment have not been performed by Codex.** The private Sites preview is a separate deployment. Cloudflare's prepared configuration is available for your account once you sign in.
+
+[Cloudflare path-based static assets](https://developers.cloudflare.com/workers/static-assets/routing/advanced/serving-a-subdirectory/) · [Cloudflare static asset pricing and limits](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
+
+## Optional automatic daily updates
+
+The included `.github/workflows/refresh-and-deploy.yml` runs daily and can also run manually after you put the **contents of this `web` folder at the root of your own GitHub repository**. It refreshes GTFS, runs checks, builds the mounted site, and keeps a downloadable artifact. Deployment activates when you add the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Use a token scoped to this Cloudflare account and domain with Workers Scripts Edit and Workers Routes Edit; add Zone Read if required for zone discovery. Do not put tokens in source files. Without secrets it only builds the artifact. GitHub runner allowances depend on your account and repository type.
+
+This workflow is prepared, not active in the private Sites source repository. The Sites preview is a snapshot and does not update automatically.
+
+## Validation and prototype limits
+
+Tests cover degree units and solar position, DST, overnight and dwell interpolation, calendar exceptions, seasonal fallback, direction filtering, and integrity of every imported trip. Production exports and mounted asset paths are checked. No browser interaction, visual, or real-device performance QA has been performed. Optional WebMCP tools are feature-detected (`configure_daylight_map`, `read_daylight_map`); no supported live WebMCP validation context was available, so those tools are unverified. The map works without them.
+
+For future refinement, prioritize real-device testing, overlapping-route comparison at high zoom, and checking reconstructed track paths against service advisories. This is an unofficial planning aid; check Amtrak before booking.
