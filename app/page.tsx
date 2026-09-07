@@ -26,6 +26,8 @@ import {
   type Data,
   type Trip,
   available,
+  visibleTrips,
+  tripKey,
   serviceEpoch,
   timeAt,
   altitude,
@@ -38,8 +40,6 @@ import {
 const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; sec: number };
 type DrawTrip = { trip: Trip; points: Sample[] };
-const tripKey = (t: Trip) =>
-  [t.number, t.stops[0][0], t.stops.at(-1)![0]].join('|');
 const clean = (s: string) =>
   s.replace(/ Amtrak (Station|Stop)/g, '').replace(/ Union Station/g, '');
 function Choice({
@@ -169,22 +169,20 @@ export default function Home() {
     [data, date, ew, ns],
   );
   const shown = useMemo(
-    () =>
-      data
-        ? data.routes.flatMap((r) => {
-            const t =
-              choices[r.id]?.find((t) => tripKey(t) === picks[r.id]) ||
-              choices[r.id]?.[0];
-            return t ? [t] : [];
-          })
-        : [],
+    () => (data ? visibleTrips(data, choices, picks) : []),
     [data, choices, picks],
   );
-  const trip = shown.find((t) => t.route === selected);
+  const trip =
+    shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
+    shown.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
   const epoch = useMemo(
-    () => serviceEpoch(date, data?.meta.timezone || 'America/New_York'),
-    [date, data],
+    () =>
+      serviceEpoch(
+        date,
+        trip?.timezone || data?.meta.timezone || 'America/New_York',
+      ),
+    [date, data, trip?.timezone],
   );
   const drawn = useMemo<DrawTrip[]>(
     () =>
@@ -230,12 +228,13 @@ export default function Home() {
   );
   const colors = useMemo(
     () =>
-      drawn.map((d) =>
-        d.points.map((p) =>
-          lightColor(altitude(epoch, p.sec, p.lon, p.lat), dark),
-        ),
-      ),
-    [drawn, epoch, dark],
+      drawn.map((d) => {
+        const passageEpoch = serviceEpoch(date, d.trip.timezone);
+        return d.points.map((p) =>
+          lightColor(altitude(passageEpoch, p.sec, p.lon, p.lat), dark),
+        );
+      }),
+    [drawn, date, dark],
   );
   const stationIds = useMemo(
     () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
@@ -297,7 +296,11 @@ export default function Home() {
         }
       }
       c.globalAlpha = 1;
-      const selStops = new Set(trip?.stops.map((s) => s[0]));
+      const selStops = new Set(
+        shown
+          .filter((t) => t.route === selected)
+          .flatMap((t) => t.stops.map((s) => s[0])),
+      );
       for (const id of stationIds) {
         const s = data.stops[id],
           p = project([s.lon, s.lat])!;
@@ -343,6 +346,7 @@ export default function Home() {
     trip,
     stationIds,
     stop,
+    shown,
   ]);
   const year = Number(date.slice(0, 4)),
     day = Math.round(
@@ -351,8 +355,13 @@ export default function Home() {
     days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
   const preview =
     !!data &&
-    (date.replaceAll('-', '') < data.meta.validFrom ||
-      date.replaceAll('-', '') > data.meta.validTo);
+    data.meta.feeds
+      .filter((f) => !route || f.id === route.feed)
+      .some(
+        (f) =>
+          date.replaceAll('-', '') < f.validFrom ||
+          date.replaceAll('-', '') > f.validTo,
+      );
   function choose(id: string) {
     setSelected(id);
     setStop('');
@@ -382,11 +391,17 @@ export default function Home() {
           view.y) /
         view.k;
     const radius = 10 / (scale * view.k);
-    const near = drawn
-      .filter((d) =>
-        d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
-      )
-      .map((d) => d.trip.route);
+    const near = [
+      ...new Set(
+        drawn
+          .filter((d) =>
+            d.points.some(
+              (p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius,
+            ),
+          )
+          .map((d) => d.trip.route),
+      ),
+    ];
     const station = stationIds.find((id) => {
       const s = data.stops[id],
         p = project([s.lon, s.lat])!;
@@ -482,7 +497,7 @@ export default function Home() {
           {!route ? (
             <div className="route-list">
               <div className="list-heading">
-                ROUTES <span>{shown.length}</span>
+                ROUTES <span>{new Set(shown.map((t) => t.route)).size}</span>
               </div>
               {data?.routes.map((r) => (
                 <button
@@ -500,7 +515,17 @@ export default function Home() {
             <div className="route-detail">
               {trip ? (
                 <>
-                  <label>Scheduled train</label>
+                  {route.name === 'Empire Builder' && (
+                    <p className="notice">
+                      Seattle and Portland trains are both shown. Choose a train
+                      below to inspect its stops.
+                    </p>
+                  )}
+                  <label>
+                    {route.name === 'Empire Builder'
+                      ? 'Inspect branch train'
+                      : 'Scheduled train'}
+                  </label>
                   <Choice
                     label="Train departure"
                     value={trip.id}
@@ -515,7 +540,7 @@ export default function Home() {
                     }}
                     options={choices[selected].map((t) => ({
                       value: t.id,
-                      label: `${t.number} · ${clean(data!.stops[t.stops[0][0]].name)} → ${t.headsign} · ${clockTime(epoch, t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
+                      label: `${t.number} · ${clean(data!.stops[t.stops[0][0]].name)} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
                     }))}
                   />
                   <div className="trip-summary">
@@ -774,7 +799,8 @@ export default function Home() {
             rail path.
           </p>
           <p>
-            Each route shows one train in its primary east–west or north–south
+            Empire Builder shows its Seattle and Portland trains together. Other
+            routes show one train in its primary east–west or north–south
             direction. Select a route to change trains. Shared tracks can carry
             different daylight colors; focus a route to bring its train to the
             front.
@@ -791,9 +817,10 @@ export default function Home() {
             Amtrak track segments between the same stations.
           </p>
           <p>
-            Amtrak feed: {data?.meta.version}. This is a planning visualization,
-            not live tracking. Delays, terrain, weather, and tunnels are not
-            modeled.
+            Feeds:{' '}
+            {data?.meta.feeds.map((f) => `${f.name} ${f.version}`).join(' · ')}.
+            This is a planning visualization, not live tracking. Delays,
+            terrain, weather, and tunnels are not modeled.
           </p>
           <p>
             <a
@@ -802,6 +829,14 @@ export default function Home() {
               rel="noreferrer"
             >
               Amtrak schedule data
+            </a>{' '}
+            ·{' '}
+            <a
+              href="https://goldrunner.com/developer-resources/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Gold Runner data
             </a>{' '}
             ·{' '}
             <a

@@ -45,14 +45,14 @@ The normal build produces a portable static site in `dist/client`. `.openai/host
 ## Data and calculation
 
 - Source: [Amtrak's official GTFS feed](https://content.amtrak.com/content/gtfs/GTFS.zip). Current snapshot version and validity dates are stored in `public/data/amtrak.json` and shown in map information.
-- Includes 46 Amtrak-operated rail routes. Excludes Thruway buses and independently operated commuter services; the separate VIA-operated Maple Leaf portion is not included.
+- Includes 47 Amtrak-operated rail routes, including Gold Runner from its separate official GTFS feed. Excludes Thruway buses and independently operated commuter services; the separate VIA-operated Maple Leaf portion is not included.
 - Track shapes are simplified with a small geographic tolerance (roughly 80 m in latitude), retaining rail alignment rather than connecting station dots. A uniform maximum 2 km sampling interval fills long geometry gaps for smooth color changes.
-- Station times use the agency timezone (America/New_York), not each station's local clock. The service-day epoch follows the GTFS noon-minus-12-hours rule so DST transitions and times above 24:00 remain valid. Station labels are converted to the station's timezone and show the local calendar date.
+- Station times use each feed’s agency timezone (America/New_York for Amtrak, America/Los_Angeles for Gold Runner), not each station's local clock. The service-day epoch follows the GTFS noon-minus-12-hours rule so DST transitions and times above 24:00 remain valid. Station labels are converted to the station's timezone and show the local calendar date.
 - Movement is interpolated by track distance from departure at one stop to arrival at the next. Dwell is excluded from travel time. This is an estimate of passage time, not live train location.
 - Daylight is solar altitude >= 0 degrees. Twilight is -6 to 0 degrees. Colors blend continuously through twilight and the first 6 degrees above the horizon. Terrain, cloud, tunnels, and train delays are not modeled.
 - Service calendars and date exceptions are respected. If no train operates in the selected direction/date, an explicitly labeled representative timetable is used for seasonal comparison. Dates outside the feed's declared validity are always marked as seasonal previews, even when a future calendar entry exists.
-- Directions use each trip's dominant endpoint displacement, not Amtrak's inconsistent `direction_id` numbering. One train is displayed per named route. Branch destinations are choices in the train picker, not simultaneous traces.
-- Published shapes are checked against scheduled stops. Missing or truncated shapes can reuse validated Amtrak track segments between the same stations. These trips are marked `geometryReused`; this assumes the same track alignment between those stations. The current snapshot reconstructs 157 such trips and omits 61 that cannot be matched. All 46 named routes still have at least one mapped train. Exact counts are in snapshot metadata.
+- Directions use one consistent axis per named route, inferred from its longest endpoint span. Floridian and Texas Eagle use east/west. Empire Builder displays both Seattle and Portland trains simultaneously in either direction; its picker changes which train’s timetable is inspected. Other routes display one train at a time.
+- Published shapes are checked against scheduled stops. Missing or truncated shapes can reuse validated Amtrak track segments between the same stations. These trips are marked with `geometryMethod: "reused-segments"`; this assumes the same track alignment between those stations. The updated snapshot corrects 65 reversed-shape trips and reconstructs 148 trips from validated rail segments, with zero omissions. All 47 routes have both directions. Matching now considers the full ordered stop sequence, including repeated locations such as the Floridian’s Tampa excursion. Exact per-route audit counts and feed metadata are in snapshot metadata.
 - [US Atlas](https://github.com/topojson/us-atlas) supplies Census-derived state outlines. This is a contiguous-US map; Canadian terminal extensions are drawn beyond the US boundary without a Canadian basemap.
 
 Refresh manually:
@@ -63,7 +63,7 @@ npm test
 npm run build:cloudflare
 ```
 
-For reproducible offline import: `python3 scripts/update-data.py --zip /path/to/GTFS.zip`. The importer records the source SHA-256, timestamp, validity, omissions, and recovery counts. It writes the new snapshot atomically after validation. Keep the downloaded ZIP if you need to reproduce a historical snapshot exactly.
+For reproducible offline import: `python3 scripts/update-data.py --zip /path/to/GTFS.zip --gold-zip /path/to/GRGTFS.zip`. Both feeds are refreshed by `data:update` and the daily workflow. Gold Runner’s [developer page](https://goldrunner.com/developer-resources/) documents its separate feed; its [published ZIP](https://d34tiw64n5z4oh.cloudfront.net/wp-content/uploads/GRGTFS.zip) is imported with namespaced identifiers to avoid collisions. The importer records each source SHA-256, timestamp, validity, omissions, and recovery counts. It audits every source train and both directions of every route, then writes the new snapshot atomically after validation. Missing direction coverage fails the update rather than silently removing a direction. Keep the downloaded ZIP if you need to reproduce a historical snapshot exactly.
 
 ## Put it at electricrelaxation.com/amtrak-map
 

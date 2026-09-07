@@ -11,7 +11,7 @@
     "start": "wrangler dev --config dist/server/wrangler.json",
     "lint": "oxlint",
     "format": "oxfmt",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs && python3 -m unittest discover -s tests -p \"test_*.py\"",
     "typecheck": "tsc --noEmit",
     "data:update": "python3 scripts/update-data.py",
     "build:cloudflare": "NEXT_PUBLIC_BASE_PATH=/amtrak-map vinext build && node scripts/stage-cloudflare.mjs",

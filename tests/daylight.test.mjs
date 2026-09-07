@@ -106,3 +106,85 @@ test('direction controls and representative seasonal fallback work across the ye
           assert.ok(trips.every((t) => active(data, t, date)));
       }
 });
+
+test('every imported route has both directions and every source train is accounted for', () => {
+  assert.equal(data.meta.omittedTrips.length, 0);
+  assert.equal(
+    data.trips.length,
+    data.meta.feeds.reduce((sum, f) => sum + f.inputTrips, 0),
+  );
+  for (const route of data.routes) {
+    const directions =
+      route.axis === 'ew' ? ['east', 'west'] : ['north', 'south'];
+    for (const d of directions)
+      assert.ok(
+        data.trips.some((t) => t.route === route.id && t.direction === d),
+        `${route.name} ${d}`,
+      );
+    assert.ok(!route.name.startsWith('Amtrak '));
+  }
+  for (const [name, direction] of [
+    ['Texas Eagle', 'west'],
+    ['Wolverine', 'west'],
+    ['Floridian', 'east'],
+    ['Vermonter', 'south'],
+    ['Valley Flyer', 'south'],
+  ]) {
+    const route = data.routes.find((r) => r.name === name);
+    assert.ok(
+      available(
+        data,
+        route.id,
+        '2026-09-07',
+        direction === 'west' ? 'west' : 'east',
+        direction === 'south' ? 'south' : 'north',
+      ).some((t) => t.direction === direction),
+      name,
+    );
+  }
+});
+
+test('Gold Runner uses its own agency timezone and includes both terminal patterns', () => {
+  const route = data.routes.find((r) => r.name === 'Gold Runner');
+  assert.ok(route);
+  const trips = data.trips.filter((t) => t.route === route.id);
+  assert.equal(trips.length, 14);
+  assert.ok(trips.some((t) => t.stops.at(-1)[0] === 'gr:SAC'));
+  assert.ok(trips.some((t) => t.stops.at(-1)[0] === 'gr:OKJ'));
+  for (const t of trips) assert.equal(t.timezone, 'America/Los_Angeles');
+  const train = trips.find((t) => t.number === '701');
+  assert.match(
+    clockTime(
+      serviceEpoch('2026-09-07', train.timezone),
+      train.stops[0][2],
+      'America/Los_Angeles',
+    ),
+    /6:58 AM/,
+  );
+});
+
+test('both Empire Builder branches stay on the map in either direction and when inspecting either train', async () => {
+  const { visibleTrips, tripKey } = await import('../lib/daylight.ts');
+  const r = data.routes.find((r) => r.name === 'Empire Builder');
+  for (const date of ['2026-09-07', '2026-12-21', '2027-06-21'])
+    for (const ew of ['east', 'west']) {
+      const options = available(data, r.id, date, ew, 'south');
+      for (const selected of options) {
+        const visible = visibleTrips(
+          data,
+          { [r.id]: options },
+          { [r.id]: tripKey(selected) },
+        );
+        assert.equal(visible.length, 2);
+        assert.ok(visible.some((t) => t.id === selected.id));
+        for (const terminal of ['SEA', 'PDX'])
+          assert.ok(
+            visible.some(
+              (t) =>
+                t.stops[0][0] === terminal || t.stops.at(-1)[0] === terminal,
+            ),
+          );
+        assert.ok(visible.every((t) => t.direction === ew));
+      }
+    }
+});

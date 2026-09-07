@@ -15,10 +15,21 @@ export type Trip = {
   headsign: string;
   shape: string;
   direction: string;
+  timezone: string;
+  feed: string;
   stops: StopTime[];
 };
 export type Data = {
   meta: {
+    feeds: {
+      id: string;
+      name: string;
+      source: string;
+      version: string;
+      validFrom: string;
+      validTo: string;
+      timezone: string;
+    }[];
     source: string;
     version: string;
     validFrom: string;
@@ -33,7 +44,13 @@ export type Data = {
     }[];
     recoveredTrips: number;
   };
-  routes: { id: string; name: string; url: string }[];
+  routes: {
+    id: string;
+    name: string;
+    url: string;
+    feed: string;
+    axis: string;
+  }[];
   stops: Record<string, Stop>;
   trips: Trip[];
   shapes: Record<string, number[][]>;
@@ -65,17 +82,52 @@ export function available(
   const candidates = data.trips.filter(
     (t) => t.route === route && (t.direction === ew || t.direction === ns),
   );
-  const running = candidates.filter((t) => active(data, t, date));
-  const pool = running.length ? running : candidates;
-  const unique = new Map<string, Trip>();
-  // Longest patterns first preserve long-distance routes and branch choices.
-  for (const t of [...pool].sort(
-    (a, b) => b.stops.at(-1)![3] - a.stops.at(-1)![3],
-  )) {
-    const key = t.number + '-' + t.stops[0][0] + '-' + t.stops.at(-1)![0];
-    if (!unique.has(key)) unique.set(key, t);
-  }
-  return [...unique.values()];
+  // Each Empire Builder branch gets its own calendar fallback so neither
+  // terminal disappears merely because the other branch has an active trip.
+  const groups =
+    data.routes.find((r) => r.id === route)?.name === 'Empire Builder'
+      ? ['SEA', 'PDX'].map((terminal) =>
+          candidates.filter(
+            (t) =>
+              t.stops[0][0] === terminal || t.stops.at(-1)![0] === terminal,
+          ),
+        )
+      : [candidates];
+  return groups.flatMap((group) => {
+    const running = group.filter((t) => active(data, t, date));
+    const pool = running.length ? running : group;
+    const unique = new Map<string, Trip>();
+    for (const t of [...pool].sort(
+      (a, b) => b.stops.at(-1)![3] - a.stops.at(-1)![3],
+    )) {
+      const key = tripKey(t);
+      if (!unique.has(key)) unique.set(key, t);
+    }
+    return [...unique.values()];
+  });
+}
+export const tripKey = (t: Trip) =>
+  [t.number, t.stops[0][0], t.stops.at(-1)![0]].join('|');
+export function visibleTrips(
+  data: Data,
+  choices: Record<string, Trip[]>,
+  picks: Record<string, string>,
+) {
+  return data.routes.flatMap((route) => {
+    const candidates = choices[route.id] || [];
+    const chosen = candidates.find((t) => tripKey(t) === picks[route.id]);
+    if (route.name === 'Empire Builder') {
+      return ['SEA', 'PDX'].flatMap((terminal) => {
+        const branch = candidates.filter(
+          (t) => t.stops[0][0] === terminal || t.stops.at(-1)![0] === terminal,
+        );
+        const t = branch.find((t) => t.id === chosen?.id) || branch[0];
+        return t ? [t] : [];
+      });
+    }
+    const t = chosen || candidates[0];
+    return t ? [t] : [];
+  });
 }
 // GTFS times are seconds from agency-local noon minus 12 hours (including DST days).
 export function serviceEpoch(date: string, tz: string) {
