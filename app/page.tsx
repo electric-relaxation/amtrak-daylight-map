@@ -473,41 +473,53 @@ export default function Home() {
       <div className="workspace">
         <aside className="route-panel">
           <div className="panel-top">
-            <div className="eyebrow">PLAN YOUR VIEW</div>
-            <h2>{route ? route.name : 'Follow the daylight.'}</h2>
-            <p>
-              {route
-                ? 'Choose a train to see the light along its journey.'
-                : 'Explore the light along America’s railways.'}
-            </p>
+            <h1>Amtrak Daylight Map</h1>
+            <p>See your journey in daylight.</p>
           </div>
           <div className="directions">
-            <label>Travel direction</label>
+            <div className="direction-label">Travel direction</div>
             <div className="direction-grid">
-              <Choice
-                label="East or west"
-                value={ew}
-                onChange={(v) => {
-                  setEW(v);
-                  setStop('');
-                }}
-                options={[
-                  { value: 'west', label: '← Westbound' },
-                  { value: 'east', label: 'Eastbound →' },
-                ]}
-              />
-              <Choice
-                label="North or south"
-                value={ns}
-                onChange={(v) => {
-                  setNS(v);
-                  setStop('');
-                }}
-                options={[
-                  { value: 'south', label: '↓ Southbound' },
-                  { value: 'north', label: '↑ Northbound' },
-                ]}
-              />
+              {[
+                {
+                  name: 'east-west',
+                  label: 'East or west',
+                  value: ew,
+                  set: setEW,
+                  options: [
+                    ['west', 'West'],
+                    ['east', 'East'],
+                  ],
+                },
+                {
+                  name: 'north-south',
+                  label: 'North or south',
+                  value: ns,
+                  set: setNS,
+                  options: [
+                    ['south', 'South'],
+                    ['north', 'North'],
+                  ],
+                },
+              ].map((axis) => (
+                <fieldset className="direction-picker" key={axis.name}>
+                  <legend className="sr-only">{axis.label}</legend>
+                  {axis.options.map(([value, label]) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name={axis.name}
+                        value={value}
+                        checked={axis.value === value}
+                        onChange={() => {
+                          axis.set(value);
+                          setStop('');
+                        }}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
             </div>
           </div>
           {route && (
@@ -534,6 +546,7 @@ export default function Home() {
             </div>
           ) : (
             <div className="route-detail">
+              <h2 className="route-title">{route.name}</h2>
               {trip ? (
                 <>
                   {route.name === 'Empire Builder' && (
@@ -619,14 +632,9 @@ export default function Home() {
               )}
             </div>
           )}
-          <div className="panel-foot">
-            <span className="status-dot" /> Published schedules · Estimated
-            light
-          </div>
         </aside>
         <section className="map-section" aria-label="Interactive daylight map">
           <div className="map-heading">
-            <h1>Amtrak Daylight Map</h1>
             <div className="map-actions">
               <button
                 className="icon-button"
