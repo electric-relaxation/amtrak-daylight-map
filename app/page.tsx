@@ -5,7 +5,6 @@ import { MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
   Sun,
   Moon,
-  TrainFront,
   ArrowUpRight,
   Plus,
   Minus,
@@ -471,34 +470,6 @@ export default function Home() {
   }
   return (
     <main className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-icon">
-            <TrainFront size={23} />
-          </span>
-          <div>
-            <span className="eyebrow">ELECTRIC RELAXATION</span>
-            <h1>Amtrak Daylight Map</h1>
-          </div>
-        </div>
-        <div className="header-actions">
-          <span className="prototype">A window-seat perspective</span>
-          <button
-            className="icon-button"
-            aria-label="About the map"
-            onClick={() => setAbout(!about)}
-          >
-            <Info size={20} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={dark ? 'Use light mode' : 'Use dark mode'}
-            onClick={() => setDark(!dark)}
-          >
-            {dark ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
-        </div>
-      </header>
       <div className="workspace">
         <aside className="route-panel">
           <div className="panel-top">
@@ -655,8 +626,23 @@ export default function Home() {
         </aside>
         <section className="map-section" aria-label="Interactive daylight map">
           <div className="map-heading">
-            <span className="eyebrow">THE CONTIGUOUS UNITED STATES</span>
-            <span>{selected ? 'Route in focus' : 'Amtrak rail network'}</span>
+            <h1>Amtrak Daylight Map</h1>
+            <div className="map-actions">
+              <button
+                className="icon-button"
+                aria-label="About the map"
+                onClick={() => setAbout(!about)}
+              >
+                <Info size={20} />
+              </button>
+              <button
+                className="icon-button"
+                aria-label={dark ? 'Use light mode' : 'Use dark mode'}
+                onClick={() => setDark(!dark)}
+              >
+                {dark ? <Sun size={20} /> : <Moon size={20} />}
+              </button>
+            </div>
           </div>
           <div className="mapbox" ref={mapbox}>
             <canvas

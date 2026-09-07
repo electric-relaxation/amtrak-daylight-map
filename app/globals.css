@@ -86,30 +86,6 @@ a {
   position: relative;
   overflow: hidden;
 }
-.topbar {
-  height: 88px;
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 30px;
-  gap: 20px;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.brand-icon {
-  display: grid;
-  place-items: center;
-  width: 43px;
-  height: 43px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  color: var(--primary);
-}
 .eyebrow {
   font-size: 12px;
   letter-spacing: 0.15em;
@@ -119,18 +95,21 @@ a {
 h1 {
   font-size: 21px;
   letter-spacing: -0.5px;
-  margin: 6px 0 0;
+  margin: 0;
   font-weight: 600;
 }
-.header-actions {
+.map-actions {
   display: flex;
   align-items: center;
   gap: 12px;
+  pointer-events: auto;
+  flex-shrink: 0;
 }
-.prototype {
-  font-size: 14px;
-  color: var(--muted-foreground);
-  margin-right: 20px;
+.map-actions .icon-button {
+  background: var(--background);
+}
+.map-actions .icon-button:hover {
+  background: var(--muted);
 }
 .icon-button {
   border: 1px solid var(--border);
@@ -274,10 +253,6 @@ label {
   top: 0;
   width: 100%;
   pointer-events: none;
-}
-.map-heading > span:last-child {
-  color: var(--muted-foreground);
-  font-size: 13px;
 }
 .mapbox {
   width: 100%;
@@ -582,9 +557,6 @@ label {
   .route-panel {
     width: 270px;
   }
-  .prototype {
-    display: none;
-  }
   .datebar {
     gap: 24px;
   }
@@ -593,9 +565,6 @@ label {
   }
   .map-heading {
     padding: 22px;
-  }
-  .map-heading > span:last-child {
-    display: none;
   }
   .map-hint {
     display: none;
@@ -617,13 +586,6 @@ label {
     min-height: 100dvh;
     overflow: visible;
   }
-  .topbar {
-    height: 76px;
-    padding: 0 16px;
-  }
-  .brand-icon {
-    display: none;
-  }
   h1 {
     font-size: 18px;
   }
@@ -631,7 +593,7 @@ label {
     font-size: 12px;
     letter-spacing: 0.1em;
   }
-  .header-actions {
+  .map-actions {
     gap: 7px;
   }
   .workspace {
