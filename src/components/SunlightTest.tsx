@@ -4,6 +4,7 @@ import {
   getTrainPositionAtTime,
   calculateRouteSegmentColors,
   getSunlightInfo,
+  gtfsTimeToDate,
 } from '../utils/sunlight';
 
 /**
@@ -15,6 +16,10 @@ const SunlightTest = () => {
   const [selectedRouteId, setSelectedRouteId] = useState<string>('');
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [testTime, setTestTime] = useState<Date>(new Date());
+  const agencyTimezone =
+    rawData?.agencies?.find(a => a.agency_id === '51')?.agency_timezone ||
+    rawData?.agencies?.[0]?.agency_timezone ||
+    'America/New_York';
 
   // Get route and schedule data
   const route = useRoute(selectedRouteId || routes[0]?.routeId || '');
@@ -33,12 +38,12 @@ const SunlightTest = () => {
 
   // Calculate train position at test time
   const trainPosition = schedule
-    ? getTrainPositionAtTime(schedule, testTime, selectedDate)
+    ? getTrainPositionAtTime(schedule, testTime, selectedDate, agencyTimezone)
     : null;
 
   // Calculate route segments
   const segments = route && schedule
-    ? calculateRouteSegmentColors(route, schedule, selectedDate, shapeCoords, 200)
+    ? calculateRouteSegmentColors(route, schedule, selectedDate, shapeCoords, 200, agencyTimezone)
     : [];
 
   // Debug logging
@@ -69,6 +74,33 @@ const SunlightTest = () => {
   // Get sunlight info at train position
   const sunlightInfo = trainPosition
     ? getSunlightInfo([trainPosition.lat, trainPosition.lng], testTime)
+    : null;
+
+  const sanityStop = schedule?.stops.find(stop => stop.stopId === 'DUN') ?? schedule?.stops[0];
+  const sanityArrival = sanityStop
+    ? gtfsTimeToDate(selectedDate, sanityStop.arrivalTime, sanityStop.dayOffset, agencyTimezone)
+    : null;
+  const sanityAgencyTime = sanityArrival
+    ? sanityArrival.toLocaleString('en-US', {
+        timeZone: agencyTimezone,
+        hour12: false,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+  const sanityStopTime = sanityArrival
+    ? sanityArrival.toLocaleString('en-US', {
+        timeZone: sanityStop?.timezone || agencyTimezone,
+        hour12: false,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
     : null;
 
   // Count segments by phase
@@ -164,6 +196,20 @@ const SunlightTest = () => {
               <div><strong>First Stop:</strong> {schedule.stops[0]?.stopName} at {schedule.stops[0]?.departureTime}</div>
               <div><strong>Last Stop:</strong> {schedule.stops[schedule.stops.length - 1]?.stopName} at {schedule.stops[schedule.stops.length - 1]?.arrivalTime}</div>
               <div><strong>Shape Coords:</strong> {shapeCoords?.length || 0} points {shapeCoords ? '(using shape data)' : '(using stop coords)'}</div>
+            </div>
+          </section>
+        )}
+
+        {sanityStop && sanityArrival && (
+          <section>
+            <h2 className="text-lg font-semibold mb-2">Timezone Sanity Check</h2>
+            <div className="bg-gray-100 dark:bg-gray-800 p-4 rounded font-mono text-sm space-y-1">
+              <div><strong>Agency Timezone:</strong> {agencyTimezone}</div>
+              <div><strong>Stop:</strong> {sanityStop.stopName} ({sanityStop.stopId})</div>
+              <div><strong>Stop Timezone:</strong> {sanityStop.timezone || 'unknown'}</div>
+              <div><strong>GTFS Arrival:</strong> {sanityStop.arrivalTime} (Day {sanityStop.dayOffset})</div>
+              <div><strong>As Agency Local:</strong> {sanityAgencyTime}</div>
+              <div><strong>As Stop Local:</strong> {sanityStopTime}</div>
             </div>
           </section>
         )}

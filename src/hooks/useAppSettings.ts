@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { AppSettings, CategoryVisibility } from '../types';
+import type { AppSettings, CategoryVisibility, StopDisplayMode } from '../types';
 
 const STORAGE_KEY = 'amtrak-map-settings';
 
@@ -12,6 +12,7 @@ interface StoredSettings {
   globalEastWestDirection: EastWestDirection;
   globalNorthSouthDirection: NorthSouthDirection;
   categoryVisibility?: CategoryVisibility;
+  stopDisplayMode?: StopDisplayMode;
 }
 
 function getDefaultCategoryVisibility(): CategoryVisibility {
@@ -28,6 +29,7 @@ function getDefaultSettings(): AppSettings {
     globalEastWestDirection: 'westbound',
     globalNorthSouthDirection: 'southbound',
     categoryVisibility: getDefaultCategoryVisibility(),
+    stopDisplayMode: 'major',
   };
 }
 
@@ -41,6 +43,7 @@ function loadSettingsFromStorage(): AppSettings {
         globalEastWestDirection: parsed.globalEastWestDirection,
         globalNorthSouthDirection: parsed.globalNorthSouthDirection,
         categoryVisibility: parsed.categoryVisibility ?? getDefaultCategoryVisibility(),
+        stopDisplayMode: parsed.stopDisplayMode ?? 'major',
       };
     }
   } catch (e) {
@@ -56,6 +59,7 @@ function saveSettingsToStorage(settings: AppSettings): void {
       globalEastWestDirection: settings.globalEastWestDirection,
       globalNorthSouthDirection: settings.globalNorthSouthDirection,
       categoryVisibility: settings.categoryVisibility,
+      stopDisplayMode: settings.stopDisplayMode,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
   } catch (e) {
@@ -93,6 +97,10 @@ export function useAppSettings() {
     }));
   }, []);
 
+  const setStopDisplayMode = useCallback((mode: StopDisplayMode) => {
+    setSettings(prev => ({ ...prev, stopDisplayMode: mode }));
+  }, []);
+
   const resetToDefaults = useCallback(() => {
     setSettings(getDefaultSettings());
   }, []);
@@ -103,6 +111,7 @@ export function useAppSettings() {
     setEastWestDirection,
     setNorthSouthDirection,
     toggleCategoryVisibility,
+    setStopDisplayMode,
     resetToDefaults,
   };
 }

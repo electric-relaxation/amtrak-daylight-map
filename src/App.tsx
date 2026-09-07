@@ -1,36 +1,73 @@
+import { useMemo, useState } from 'react';
 import { GTFSDataProvider } from './contexts/GTFSDataContext';
 import USMap from './components/USMap';
 import AllRoutesLayer from './components/AllRoutesLayer';
+import StopMarkersLayer from './components/StopMarkersLayer';
 import DateControls from './components/DateControls';
 import DirectionControls from './components/DirectionControls';
 import CategoryControls from './components/CategoryControls';
+import StopModeControls from './components/StopModeControls';
 import ControlPanel from './components/ControlPanel';
 import { useAppSettings } from './hooks/useAppSettings';
 import { useDarkMode } from './hooks/useDarkMode';
 import { useIsMobile } from './hooks/useIsMobile';
+import { useGTFSData } from './hooks/useGTFSData';
 
-function App() {
+function AppContent() {
   const {
     settings,
     setSelectedDate,
     setEastWestDirection,
     setNorthSouthDirection,
     toggleCategoryVisibility,
+    setStopDisplayMode,
   } = useAppSettings();
   const isDark = useDarkMode();
   const isMobile = useIsMobile();
+  const { routes, schedules } = useGTFSData();
+  const [isDateDragging, setIsDateDragging] = useState(false);
+
+  // Compute visible stop IDs based on route category visibility
+  const visibleStopIds = useMemo(() => {
+    const stopIds = new Set<string>();
+
+    for (const route of routes) {
+      // Apply same category filter as AllRoutesLayer
+      const category = route.category;
+      if (category === 'Long-Distance' && !settings.categoryVisibility['Long-Distance']) continue;
+      if (category === 'State-Supported' && !settings.categoryVisibility['State-Supported']) continue;
+      if (category === 'Northeast Corridor' && !settings.categoryVisibility['Northeast Corridor']) continue;
+      if (category === 'Thruway' || category === 'Commuter') continue;
+
+      // Get all schedules for this route and collect stop IDs
+      const routeSchedules = schedules.get(route.routeId) || [];
+      for (const schedule of routeSchedules) {
+        for (const stop of schedule.stops) {
+          stopIds.add(stop.stopId);
+        }
+      }
+    }
+
+    return stopIds;
+  }, [routes, schedules, settings.categoryVisibility]);
 
   return (
-    <GTFSDataProvider>
-      <div className="w-full h-full relative">
-        {/* Map with US state boundaries */}
-        <USMap>
-          {/* Route layers with sunlight coloring */}
-          <AllRoutesLayer
-            selectedDate={settings.selectedDate}
-            globalSettings={settings}
-          />
-        </USMap>
+    <div className="w-full h-full relative">
+      {/* Map with US state boundaries */}
+      <USMap>
+        {/* Route layers with sunlight coloring */}
+        <AllRoutesLayer
+          selectedDate={settings.selectedDate}
+          globalSettings={settings}
+          isDateDragging={isDateDragging}
+        />
+        {/* Stop markers layer */}
+        <StopMarkersLayer
+          displayMode={settings.stopDisplayMode}
+          visibleStopIds={visibleStopIds}
+          isDark={isDark}
+        />
+      </USMap>
 
         {/* Title */}
         <div style={{ position: 'fixed', top: 16, left: 16, zIndex: 9999, userSelect: 'none', WebkitUserSelect: 'none' }}>
@@ -77,6 +114,11 @@ function App() {
                   onNorthSouthChange={setNorthSouthDirection}
                   isDark={isDark}
                 />
+                <StopModeControls
+                  stopDisplayMode={settings.stopDisplayMode}
+                  onChange={setStopDisplayMode}
+                  isDark={isDark}
+                />
               </div>
             </ControlPanel>
 
@@ -90,6 +132,7 @@ function App() {
                 selectedDate={settings.selectedDate}
                 onDateChange={setSelectedDate}
                 isDark={isDark}
+                onDragChange={setIsDateDragging}
               />
             </ControlPanel>
           </div>
@@ -115,6 +158,7 @@ function App() {
                   selectedDate={settings.selectedDate}
                   onDateChange={setSelectedDate}
                   isDark={isDark}
+                  onDragChange={setIsDateDragging}
                 />
               </ControlPanel>
             </div>
@@ -143,12 +187,24 @@ function App() {
                     onNorthSouthChange={setNorthSouthDirection}
                     isDark={isDark}
                   />
+                  <StopModeControls
+                    stopDisplayMode={settings.stopDisplayMode}
+                    onChange={setStopDisplayMode}
+                    isDark={isDark}
+                  />
                 </div>
               </ControlPanel>
             </div>
           </>
         )}
       </div>
+  );
+}
+
+function App() {
+  return (
+    <GTFSDataProvider>
+      <AppContent />
     </GTFSDataProvider>
   );
 }

@@ -211,6 +211,11 @@ export interface CategoryVisibility {
 }
 
 /**
+ * Stop marker display mode
+ */
+export type StopDisplayMode = 'none' | 'major' | 'all' | 'dynamic';
+
+/**
  * Global application settings
  */
 export interface AppSettings {
@@ -218,6 +223,7 @@ export interface AppSettings {
   globalEastWestDirection: "eastbound" | "westbound";
   globalNorthSouthDirection: "northbound" | "southbound";
   categoryVisibility: CategoryVisibility;
+  stopDisplayMode: StopDisplayMode;
 }
 
 /**

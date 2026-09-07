@@ -7,6 +7,7 @@ interface DateControlsProps {
   selectedDate: Date;
   onDateChange: (date: Date) => void;
   isDark?: boolean;
+  onDragChange?: (isDragging: boolean) => void;
 }
 
 // Get the day of year (0-365) for a given date
@@ -34,10 +35,19 @@ function getSpecialDates(year: number) {
   };
 }
 
-export default function DateControls({ selectedDate, onDateChange, isDark = true }: DateControlsProps) {
+export default function DateControls({
+  selectedDate,
+  onDateChange,
+  isDark = true,
+  onDragChange,
+}: DateControlsProps) {
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const calendarRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const sliderDebounceRef = useRef<number | null>(null);
+  const sliderThrottleRef = useRef<number>(0);
+  const sliderPendingValueRef = useRef<Date | null>(null);
+  const sliderDraggingRef = useRef(false);
 
   const currentYear = new Date().getFullYear();
   const year = currentYear; // Always use current year
@@ -77,6 +87,14 @@ export default function DateControls({ selectedDate, onDateChange, isDark = true
     }
   }, [isCalendarOpen]);
 
+  useEffect(() => {
+    return () => {
+      if (sliderDebounceRef.current !== null) {
+        window.clearTimeout(sliderDebounceRef.current);
+      }
+    };
+  }, []);
+
   // Color schemes for light and dark modes
   const colors = useMemo(() => ({
     text: isDark ? '#e5e7eb' : '#1f2937',
@@ -99,8 +117,56 @@ export default function DateControls({ selectedDate, onDateChange, isDark = true
 
   const handleSliderChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const newDayOfYear = parseInt(e.target.value, 10);
-    onDateChange(dateFromDayOfYear(newDayOfYear, year));
+    const nextDate = dateFromDayOfYear(newDayOfYear, year);
+    const now = Date.now();
+    const elapsed = now - sliderThrottleRef.current;
+    sliderPendingValueRef.current = nextDate;
+
+    const debounceMilliseconds = 0;
+
+    if (elapsed >= debounceMilliseconds) {
+      sliderThrottleRef.current = now;
+      onDateChange(nextDate);
+      sliderPendingValueRef.current = null;
+      return;
+    }
+
+    if (sliderDebounceRef.current !== null) {
+      window.clearTimeout(sliderDebounceRef.current);
+    }
+
+    sliderDebounceRef.current = window.setTimeout(() => {
+      sliderThrottleRef.current = Date.now();
+      if (sliderPendingValueRef.current) {
+        onDateChange(sliderPendingValueRef.current);
+        sliderPendingValueRef.current = null;
+      }
+    }, debounceMilliseconds - elapsed);
   }, [onDateChange, year]);
+
+  const handleSliderPointerDown = useCallback(() => {
+    if (!sliderDraggingRef.current) {
+      sliderDraggingRef.current = true;
+      onDragChange?.(true);
+    }
+    const handlePointerUp = () => {
+      if (sliderDraggingRef.current) {
+        sliderDraggingRef.current = false;
+        onDragChange?.(false);
+      }
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+  }, [onDragChange]);
+
+  const handleSliderPointerUp = useCallback(() => {
+    if (sliderDraggingRef.current) {
+      sliderDraggingRef.current = false;
+      onDragChange?.(false);
+    }
+  }, [onDragChange]);
 
   const handleDaySelect = useCallback((date: Date | undefined) => {
     if (date) {
@@ -315,6 +381,9 @@ export default function DateControls({ selectedDate, onDateChange, isDark = true
           max="365"
           value={dayOfYear}
           onChange={handleSliderChange}
+          onPointerDown={handleSliderPointerDown}
+          onPointerUp={handleSliderPointerUp}
+          onPointerCancel={handleSliderPointerUp}
           style={{
             width: '100%',
             height: 8,

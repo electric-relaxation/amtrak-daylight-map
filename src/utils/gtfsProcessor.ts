@@ -20,6 +20,65 @@ import { parseGTFSTime } from './gtfsLoader';
 // ============================================================================
 
 /**
+ * Calculate distance between two coordinates in kilometers using Haversine formula
+ */
+function haversineDistance(coord1: Coordinate, coord2: Coordinate): number {
+  const R = 6371; // Earth's radius in km
+  const [lat1, lon1] = coord1;
+  const [lat2, lon2] = coord2;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+/**
+ * Align shape coordinates to exactly match stop coordinates where they're close.
+ * This ensures routes converge precisely at station locations, reducing the
+ * "spaghetti lines" effect when multiple routes share the same track.
+ *
+ * @param coordinates - Shape coordinates to align
+ * @param stopCoordinates - Stop coordinates to snap to
+ * @param maxDistanceKm - Maximum distance to consider for snapping (default 0.5km)
+ * @returns Aligned coordinates array
+ */
+function alignShapeToStops(
+  coordinates: Coordinate[],
+  stopCoordinates: Coordinate[],
+  maxDistanceKm: number = 0.5
+): Coordinate[] {
+  if (coordinates.length === 0 || stopCoordinates.length === 0) {
+    return coordinates;
+  }
+
+  const aligned = [...coordinates];
+
+  for (const stopCoord of stopCoordinates) {
+    // Find the closest shape point to this stop
+    let closestIdx = -1;
+    let closestDistance = Infinity;
+
+    for (let i = 0; i < aligned.length; i++) {
+      const dist = haversineDistance(aligned[i], stopCoord);
+      if (dist < closestDistance) {
+        closestDistance = dist;
+        closestIdx = i;
+      }
+    }
+
+    // If close enough, snap the shape point to the stop
+    if (closestIdx >= 0 && closestDistance < maxDistanceKm) {
+      aligned[closestIdx] = stopCoord;
+    }
+  }
+
+  return aligned;
+}
+
+/**
  * Calculate the bearing between two coordinates in degrees
  * @returns Bearing from 0-360 degrees (0 = North, 90 = East, 180 = South, 270 = West)
  */
@@ -160,8 +219,14 @@ export function buildRouteIndex(routes: GTFSRoute[]): Map<string, GTFSRoute> {
 
 /**
  * Build index of shapes grouped by shape_id
+ *
+ * @param shapes - GTFS shape points
+ * @param stopCoordsByShape - Optional map of shape_id to stop coordinates for alignment
  */
-export function buildShapeIndex(shapes: GTFSShape[]): Map<string, RouteShape> {
+export function buildShapeIndex(
+  shapes: GTFSShape[],
+  stopCoordsByShape?: Map<string, Coordinate[]>
+): Map<string, RouteShape> {
   const index = new Map<string, RouteShape>();
 
   // Group shapes by shape_id
@@ -179,10 +244,18 @@ export function buildShapeIndex(shapes: GTFSShape[]): Map<string, RouteShape> {
     shapePoints.sort((a, b) => a.shape_pt_sequence - b.shape_pt_sequence);
 
     // Convert to coordinates
-    const coordinates: Coordinate[] = shapePoints.map(sp => [
+    let coordinates: Coordinate[] = shapePoints.map(sp => [
       sp.shape_pt_lat,
       sp.shape_pt_lon,
     ]);
+
+    // Align to stops if stop data is provided
+    if (stopCoordsByShape) {
+      const stopCoords = stopCoordsByShape.get(shapeId);
+      if (stopCoords && stopCoords.length > 0) {
+        coordinates = alignShapeToStops(coordinates, stopCoords);
+      }
+    }
 
     index.set(shapeId, {
       shapeId,
@@ -241,8 +314,34 @@ export function processRoutes(
 
   // Build indexes for fast lookup
   const stopIndex = buildStopIndex(stops);
-  const shapeIndex = buildShapeIndex(shapes);
   const stopTimeIndex = buildStopTimeIndex(stopTimes);
+
+  // Build stop coordinates by shape for alignment
+  // This maps each shape_id to the stop coordinates that should be used to align it
+  const stopCoordsByShape = new Map<string, Coordinate[]>();
+  for (const trip of trips) {
+    if (!trip.shape_id) continue;
+
+    // Skip if we already have stops for this shape
+    if (stopCoordsByShape.has(trip.shape_id)) continue;
+
+    const tripStopTimes = stopTimeIndex.get(trip.trip_id);
+    if (!tripStopTimes) continue;
+
+    const stopCoords: Coordinate[] = tripStopTimes
+      .map(st => {
+        const stop = stopIndex.get(st.stop_id);
+        return stop ? [stop.stop_lat, stop.stop_lon] as Coordinate : null;
+      })
+      .filter((c): c is Coordinate => c !== null);
+
+    if (stopCoords.length > 0) {
+      stopCoordsByShape.set(trip.shape_id, stopCoords);
+    }
+  }
+
+  // Build shape index with stop alignment
+  const shapeIndex = buildShapeIndex(shapes, stopCoordsByShape);
 
   const processedRoutes: ProcessedRoute[] = [];
 

@@ -1,12 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useEffect, useRef } from 'react';
 import { useGTFSData } from '../hooks/useGTFSData';
 import RouteLayer from './RouteLayer';
 import type { AppSettings, RouteSettings, ProcessedTrip } from '../types';
+import { precomputeRouteSegments } from '../utils/sunlightWorkerClient';
 
 interface AllRoutesLayerProps {
   selectedDate: Date;
   globalSettings: AppSettings;
   routeSettings?: Map<string, RouteSettings>;
+  isDateDragging?: boolean;
 }
 
 /**
@@ -123,8 +125,42 @@ const AllRoutesLayer = ({
   selectedDate,
   globalSettings,
   routeSettings = new Map(),
+  isDateDragging = false,
 }: AllRoutesLayerProps) => {
-  const { routes, schedules } = useGTFSData();
+  const { routes, schedules, rawData } = useGTFSData();
+  const lastPrecomputeKeyRef = useRef<string>('');
+
+  const agencyTimezone = useMemo(() => {
+    const agencies = rawData?.agencies ?? [];
+    return (
+      agencies.find(a => a.agency_id === '51')?.agency_timezone ||
+      agencies[0]?.agency_timezone ||
+      'America/New_York'
+    );
+  }, [rawData?.agencies]);
+
+  const shapeCoordsById = useMemo(() => {
+    const map = new Map<string, [number, number][]>();
+    if (!rawData?.shapes) return map;
+
+    const temp = new Map<string, Array<{ seq: number; coord: [number, number] }>>();
+    for (const shape of rawData.shapes) {
+      const entry = temp.get(shape.shape_id);
+      const coord: [number, number] = [shape.shape_pt_lat, shape.shape_pt_lon];
+      if (entry) {
+        entry.push({ seq: shape.shape_pt_sequence, coord });
+      } else {
+        temp.set(shape.shape_id, [{ seq: shape.shape_pt_sequence, coord }]);
+      }
+    }
+
+    for (const [shapeId, points] of temp.entries()) {
+      points.sort((a, b) => a.seq - b.seq);
+      map.set(shapeId, points.map(p => p.coord));
+    }
+
+    return map;
+  }, [rawData?.shapes]);
 
   // Get one schedule per route, deduplicated by shapeId to avoid drawing overlapping routes
   const routesToRender = useMemo(() => {
@@ -184,6 +220,36 @@ const AllRoutesLayer = ({
     return result;
   }, [routes, schedules, routeSettings, globalSettings, selectedDate]);
 
+  useEffect(() => {
+    if (isDateDragging) return;
+    if (routesToRender.length === 0) return;
+
+    const dateKey = `${selectedDate.getUTCFullYear()}-${selectedDate.getUTCMonth() + 1}-${selectedDate.getUTCDate()}`;
+    const precomputeKey = `${dateKey}|${routesToRender.length}|${agencyTimezone}`;
+    if (lastPrecomputeKeyRef.current === precomputeKey) return;
+    lastPrecomputeKeyRef.current = precomputeKey;
+
+    const dates: Date[] = [];
+    for (let offset = -30; offset <= 30; offset += 1) {
+      const date = new Date(selectedDate);
+      date.setDate(date.getDate() + offset);
+      dates.push(date);
+    }
+
+    const requests = routesToRender.flatMap(({ schedule }) => {
+      const shapeCoords = schedule.shapeId ? shapeCoordsById.get(schedule.shapeId) : undefined;
+      return dates.map(date => ({
+        schedule,
+        selectedDate: date,
+        shapeCoords,
+        samplePoints: 100,
+        timeZone: agencyTimezone,
+      }));
+    });
+
+    precomputeRouteSegments(requests);
+  }, [routesToRender, selectedDate, isDateDragging, shapeCoordsById, agencyTimezone]);
+
   return (
     <>
       {routesToRender.map(({ route, schedule }) => (
@@ -192,6 +258,7 @@ const AllRoutesLayer = ({
           route={route}
           schedule={schedule}
           selectedDate={selectedDate}
+          isDateDragging={isDateDragging}
           isVisible={true}
         />
       ))}

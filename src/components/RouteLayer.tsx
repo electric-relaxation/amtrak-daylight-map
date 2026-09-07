@@ -1,14 +1,15 @@
-import { useMemo } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import type { LineLayerSpecification, ExpressionSpecification } from 'maplibre-gl';
-import { calculateRouteSegmentColors } from '../utils/sunlight';
 import { useGTFSData } from '../hooks/useGTFSData';
-import type { ProcessedRoute, ProcessedTrip, SunlightPhase } from '../types';
+import type { ProcessedRoute, ProcessedTrip, SunlightPhase, SunlightSegment } from '../types';
+import { getRouteSegments } from '../utils/sunlightWorkerClient';
 
 interface RouteLayerProps {
   route: ProcessedRoute;
   schedule: ProcessedTrip;
   selectedDate: Date;
+  isDateDragging?: boolean;
   isVisible?: boolean;
 }
 
@@ -20,10 +21,10 @@ function getSunlightColor(phase: SunlightPhase, intensity: number): string {
 
   switch (phase) {
     case 'dawn': {
-      const duskRed = Math.floor(168 + (255 - 168) * clampedIntensity);
-      const duskGreen = Math.floor(85 + (100 - 85) * clampedIntensity);
-      const duskBlue = Math.floor(247 - 247 * clampedIntensity);
-      return `rgb(${duskRed}, ${duskGreen}, ${duskBlue})`;
+      const dawnRed = Math.floor(168 + (255 - 168) * clampedIntensity);
+      const dawnGreen = Math.floor(85 + (100 - 85) * clampedIntensity);
+      const dawnBlue = Math.floor(247 - 247 * clampedIntensity);
+      return `rgb(${dawnRed}, ${dawnGreen}, ${dawnBlue})`;
     }
 
     case 'day': {
@@ -34,10 +35,10 @@ function getSunlightColor(phase: SunlightPhase, intensity: number): string {
     }
 
     case 'dusk': {
-      const dawnRed = 255;
-      const dawnGreen = Math.floor(100 + (149 - 100) * clampedIntensity);
-      const dawnBlue = 0;
-      return `rgb(${dawnRed}, ${dawnGreen}, ${dawnBlue})`;
+      const duskRed = 255;
+      const duskGreen = Math.floor(100 + (149 - 100) * clampedIntensity);
+      const duskBlue = 0;
+      return `rgb(${duskRed}, ${duskGreen}, ${duskBlue})`;
     }
 
     case 'night':
@@ -52,8 +53,22 @@ function getSunlightColor(phase: SunlightPhase, intensity: number): string {
  * RouteLayer component
  * Renders a single train route on the map with sunlight-based gradient coloring using MapLibre
  */
-const RouteLayer = ({ route, schedule, selectedDate, isVisible = true }: RouteLayerProps) => {
+const RouteLayer = ({
+  route,
+  schedule,
+  selectedDate,
+  isDateDragging = false,
+  isVisible = true,
+}: RouteLayerProps) => {
   const { rawData } = useGTFSData();
+  const agencyTimezone = useMemo(() => {
+    const agencies = rawData?.agencies ?? [];
+    return (
+      agencies.find(a => a.agency_id === '51')?.agency_timezone ||
+      agencies[0]?.agency_timezone ||
+      'America/New_York'
+    );
+  }, [rawData?.agencies]);
 
   // Get actual shape coordinates from GTFS data
   const shapeCoords = useMemo(() => {
@@ -67,24 +82,78 @@ const RouteLayer = ({ route, schedule, selectedDate, isVisible = true }: RouteLa
       .map(s => [s.shape_pt_lat, s.shape_pt_lon] as [number, number]);
   }, [schedule.shapeId, rawData?.shapes]);
 
-  // Calculate sunlight segments
-  const segments = useMemo(() =>
-    calculateRouteSegmentColors(route, schedule, selectedDate, shapeCoords, 100),
-    [route, schedule, selectedDate, shapeCoords]
-  );
+  const normalizedShapeCoords = useMemo(() => {
+    if (!shapeCoords || shapeCoords.length === 0) return shapeCoords;
+    if (schedule.stops.length < 2) return shapeCoords;
 
-  // Create GeoJSON LineString from the segments
-  const geojsonData = useMemo(() => {
-    if (segments.length === 0) return null;
+    const firstStop = schedule.stops[0];
+    const lastStop = schedule.stops[schedule.stops.length - 1];
 
-    // Build coordinates array from all segment points
-    const coordinates: [number, number][] = [
-      [segments[0].startCoord[1], segments[0].startCoord[0]] // [lng, lat] for GeoJSON
-    ];
+    let firstIdx = 0;
+    let lastIdx = 0;
+    let firstMin = Infinity;
+    let lastMin = Infinity;
 
-    for (const segment of segments) {
-      coordinates.push([segment.endCoord[1], segment.endCoord[0]]);
+    for (let i = 0; i < shapeCoords.length; i++) {
+      const [lat, lon] = shapeCoords[i];
+      const dFirst =
+        Math.abs(firstStop.coordinates[0] - lat) +
+        Math.abs(firstStop.coordinates[1] - lon);
+      if (dFirst < firstMin) {
+        firstMin = dFirst;
+        firstIdx = i;
+      }
+
+      const dLast =
+        Math.abs(lastStop.coordinates[0] - lat) +
+        Math.abs(lastStop.coordinates[1] - lon);
+      if (dLast < lastMin) {
+        lastMin = dLast;
+        lastIdx = i;
+      }
     }
+
+    if (firstIdx > lastIdx) {
+      return [...shapeCoords].reverse();
+    }
+
+    return shapeCoords;
+  }, [shapeCoords, schedule.stops]);
+
+  const requestRef = useRef(0);
+  const [segments, setSegments] = useState<SunlightSegment[]>([]);
+  const samplePoints = isDateDragging ? 40 : 100;
+
+  // Calculate sunlight segments in worker
+  useEffect(() => {
+    let isActive = true;
+    const requestId = ++requestRef.current;
+    getRouteSegments({
+      schedule,
+      selectedDate,
+      shapeCoords,
+      samplePoints,
+      timeZone: agencyTimezone,
+    }).then(result => {
+      if (isActive && requestId === requestRef.current) {
+        setSegments(result);
+      }
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, [schedule, selectedDate, shapeCoords, agencyTimezone, samplePoints]);
+
+  // Create GeoJSON LineString from full route geometry (stable regardless of sampling)
+  const geojsonData = useMemo(() => {
+    const coords = normalizedShapeCoords && normalizedShapeCoords.length > 0
+      ? normalizedShapeCoords
+      : schedule.stops.map(stop => stop.coordinates);
+
+    if (coords.length < 2) return null;
+
+    const coordinates: [number, number][] = coords.map(coord => [coord[1], coord[0]]);
 
     return {
       type: 'Feature' as const,
@@ -97,7 +166,7 @@ const RouteLayer = ({ route, schedule, selectedDate, isVisible = true }: RouteLa
         coordinates,
       },
     };
-  }, [segments, route.routeId, route.routeName]);
+  }, [normalizedShapeCoords, schedule.stops, route.routeId, route.routeName]);
 
   // Build the line-gradient expression for MapLibre
   const lineGradient = useMemo((): ExpressionSpecification | undefined => {

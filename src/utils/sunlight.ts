@@ -14,6 +14,37 @@ import type {
 
 const EARTH_RADIUS_KM = 6371;
 const DEFAULT_SAMPLE_POINTS = 100; // Points to sample along the route for smooth gradients
+const DEFAULT_AGENCY_TIMEZONE = 'America/New_York';
+const timeZoneFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const timeZoneOffsetCache = new Map<string, number>();
+const sunTimesCache = new Map<string, SunCalc.GetTimesResult>();
+const sunPositionCache = new Map<string, SunCalc.GetPositionResult>();
+const segmentCache = new Map<string, SunlightSegment[]>();
+const shapeScheduleCache = new Map<string, { coord: Coordinate; time: Date }[]>();
+const MAX_CACHE_SIZE = 50_000;
+
+function pruneCache<K, V>(cache: Map<K, V>): void {
+  if (cache.size > MAX_CACHE_SIZE) {
+    cache.clear();
+  }
+}
+
+function coordKey(lat: number, lng: number): string {
+  const roundedLat = Math.round(lat * 100) / 100;
+  const roundedLng = Math.round(lng * 100) / 100;
+  return `${roundedLat.toFixed(2)},${roundedLng.toFixed(2)}`;
+}
+
+function shapeSignature(coords: Coordinate[]): string {
+  if (coords.length === 0) return 'empty';
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  return `${coords.length}:${first[0]}:${first[1]}:${last[0]}:${last[1]}`;
+}
+
+function minuteKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${date.getUTCMonth() + 1}-${date.getUTCDate()}T${date.getUTCHours()}:${date.getUTCMinutes()}`;
+}
 
 // ============================================================================
 // Helper Functions - Distance and Interpolation
@@ -83,6 +114,102 @@ function calculateCumulativeDistances(coordinates: Coordinate[]): number[] {
   return distances;
 }
 
+/**
+ * Convert a date/time in a specific IANA timezone to a UTC Date.
+ */
+function zonedTimeToUtc(
+  dateParts: { year: number; month: number; day: number; hours: number; minutes: number; seconds: number },
+  timeZone: string
+): Date {
+  const utcGuess = Date.UTC(
+    dateParts.year,
+    dateParts.month - 1,
+    dateParts.day,
+    dateParts.hours,
+    dateParts.minutes,
+    dateParts.seconds
+  );
+  const offsetMinutes = getTimeZoneOffsetMinutes(timeZone, new Date(utcGuess));
+  return new Date(utcGuess - offsetMinutes * 60_000);
+}
+
+/**
+ * Get timezone offset minutes at a given instant for an IANA timezone.
+ */
+function getTimeZoneOffsetMinutes(timeZone: string, date: Date): number {
+  const cacheKey = `${timeZone}|${date.getTime()}`;
+  const cachedOffset = timeZoneOffsetCache.get(cacheKey);
+  if (cachedOffset !== undefined) {
+    return cachedOffset;
+  }
+
+  let formatter = timeZoneFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    timeZoneFormatterCache.set(timeZone, formatter);
+  }
+
+  const parts = formatter.formatToParts(date);
+  const getPart = (type: string) => parts.find(p => p.type === type)?.value ?? '00';
+  const year = parseInt(getPart('year'), 10);
+  const month = parseInt(getPart('month'), 10);
+  const day = parseInt(getPart('day'), 10);
+  const hours = parseInt(getPart('hour'), 10);
+  const minutes = parseInt(getPart('minute'), 10);
+  const seconds = parseInt(getPart('second'), 10);
+
+  const asUTC = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+  const offsetMinutes = (asUTC - date.getTime()) / 60_000;
+  timeZoneOffsetCache.set(cacheKey, offsetMinutes);
+  return offsetMinutes;
+}
+
+/**
+ * Ensure shape coordinates are ordered in the same direction as the trip stops.
+ */
+function normalizeShapeDirection(
+  shapeCoords: Coordinate[],
+  stops: ProcessedTrip['stops']
+): Coordinate[] {
+  const firstStop = stops[0];
+  const lastStop = stops[stops.length - 1];
+
+  let firstStopIndex = 0;
+  let lastStopIndex = 0;
+  let firstMin = Infinity;
+  let lastMin = Infinity;
+
+  for (let i = 0; i < shapeCoords.length; i++) {
+    const coord = shapeCoords[i];
+    const distToFirst = calculateDistance(firstStop.coordinates, coord);
+    if (distToFirst < firstMin) {
+      firstMin = distToFirst;
+      firstStopIndex = i;
+    }
+
+    const distToLast = calculateDistance(lastStop.coordinates, coord);
+    if (distToLast < lastMin) {
+      lastMin = distToLast;
+      lastStopIndex = i;
+    }
+  }
+
+  if (firstStopIndex > lastStopIndex) {
+    return [...shapeCoords].reverse();
+  }
+
+  return shapeCoords;
+}
+
 // ============================================================================
 // Helper Functions - Time Conversion
 // ============================================================================
@@ -95,12 +222,30 @@ function calculateCumulativeDistances(coordinates: Coordinate[]): number[] {
  * @param dayOffset - Day offset from parseGTFSTime
  * @returns Absolute Date object
  */
-function gtfsTimeToDate(baseDate: Date, timeString: string, dayOffset: number): Date {
+export function gtfsTimeToDate(
+  baseDate: Date,
+  timeString: string,
+  dayOffset: number,
+  timeZone: string = DEFAULT_AGENCY_TIMEZONE
+): Date {
   const parsed = parseGTFSTime(timeString);
-  const result = new Date(baseDate);
-  result.setDate(result.getDate() + dayOffset);
-  result.setHours(parsed.hours, parsed.minutes, parsed.seconds, 0);
-  return result;
+  const baseUtcDate = new Date(Date.UTC(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate() + dayOffset
+  ));
+
+  return zonedTimeToUtc(
+    {
+      year: baseUtcDate.getUTCFullYear(),
+      month: baseUtcDate.getUTCMonth() + 1,
+      day: baseUtcDate.getUTCDate(),
+      hours: parsed.hours,
+      minutes: parsed.minutes,
+      seconds: parsed.seconds,
+    },
+    timeZone
+  );
 }
 
 /**
@@ -130,7 +275,13 @@ function interpolateTime(time1: Date, time2: Date, fraction: number): Date {
  */
 function calculateSunlightPhase(coord: Coordinate, time: Date): SunlightPhase {
   const [lat, lng] = coord;
-  const times = SunCalc.getTimes(time, lat, lng);
+  const timesKey = `${time.getUTCFullYear()}-${time.getUTCMonth() + 1}-${time.getUTCDate()}|${coordKey(lat, lng)}`;
+  let times = sunTimesCache.get(timesKey);
+  if (!times) {
+    times = SunCalc.getTimes(time, lat, lng);
+    sunTimesCache.set(timesKey, times);
+    pruneCache(sunTimesCache);
+  }
 
   // Dawn = astronomical dawn (nightEnd) to sunrise
   if (time >= times.nightEnd && time < times.sunrise) {
@@ -159,7 +310,13 @@ function calculateSunlightPhase(coord: Coordinate, time: Date): SunlightPhase {
  */
 function calculateSunlightIntensity(coord: Coordinate, time: Date): number {
   const [lat, lng] = coord;
-  const sunPosition = SunCalc.getPosition(time, lat, lng);
+  const positionKey = `${minuteKey(time)}|${coordKey(lat, lng)}`;
+  let sunPosition = sunPositionCache.get(positionKey);
+  if (!sunPosition) {
+    sunPosition = SunCalc.getPosition(time, lat, lng);
+    sunPositionCache.set(positionKey, sunPosition);
+    pruneCache(sunPositionCache);
+  }
   const altitude = sunPosition.altitude; // radians, -π/2 to π/2
 
   // Convert altitude to intensity
@@ -214,7 +371,8 @@ function calculateSunlightIntensity(coord: Coordinate, time: Date): number {
 export function getTrainPositionAtTime(
   schedule: ProcessedTrip,
   targetTime: Date,
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  timeZone: string = DEFAULT_AGENCY_TIMEZONE
 ): { lat: number; lng: number; nearestStops: [string, string] } | null {
   const stops = schedule.stops;
 
@@ -224,11 +382,16 @@ export function getTrainPositionAtTime(
 
   // Convert all stop times to absolute dates
   const stopTimes = stops.map(stop =>
-    gtfsTimeToDate(baseDate, stop.departureTime, stop.dayOffset)
+    gtfsTimeToDate(baseDate, stop.departureTime, stop.dayOffset, timeZone)
   );
 
   const firstDeparture = stopTimes[0];
-  const lastArrival = gtfsTimeToDate(baseDate, stops[stops.length - 1].arrivalTime, stops[stops.length - 1].dayOffset);
+  const lastArrival = gtfsTimeToDate(
+    baseDate,
+    stops[stops.length - 1].arrivalTime,
+    stops[stops.length - 1].dayOffset,
+    timeZone
+  );
 
   // Check if train hasn't departed yet or has already arrived
   if (targetTime < firstDeparture || targetTime > lastArrival) {
@@ -240,8 +403,18 @@ export function getTrainPositionAtTime(
     const currentStop = stops[i];
     const nextStop = stops[i + 1];
 
-    const currentTime = gtfsTimeToDate(baseDate, currentStop.departureTime, currentStop.dayOffset);
-    const nextTime = gtfsTimeToDate(baseDate, nextStop.arrivalTime, nextStop.dayOffset);
+    const currentTime = gtfsTimeToDate(
+      baseDate,
+      currentStop.departureTime,
+      currentStop.dayOffset,
+      timeZone
+    );
+    const nextTime = gtfsTimeToDate(
+      baseDate,
+      nextStop.arrivalTime,
+      nextStop.dayOffset,
+      timeZone
+    );
 
     if (targetTime >= currentTime && targetTime <= nextTime) {
       // Interpolate position between these two stops
@@ -293,17 +466,33 @@ export function getTrainPositionAtTime(
 export function mapShapeToSchedule(
   shapeCoords: Coordinate[],
   schedule: ProcessedTrip,
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  timeZone: string = DEFAULT_AGENCY_TIMEZONE
 ): { coord: Coordinate; time: Date }[] {
   if (shapeCoords.length === 0 || schedule.stops.length < 2) {
     return [];
   }
 
+  const dateKey = `${baseDate.getUTCFullYear()}-${baseDate.getUTCMonth() + 1}-${baseDate.getUTCDate()}`;
+  const cacheKey = `${schedule.tripId}|${schedule.shapeId || ''}|${shapeSignature(shapeCoords)}|${dateKey}|${timeZone}`;
+  const cached = shapeScheduleCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const stops = schedule.stops;
   const result: { coord: Coordinate; time: Date }[] = [];
+  const departureTimes = stops.map(stop =>
+    gtfsTimeToDate(baseDate, stop.departureTime, stop.dayOffset, timeZone)
+  );
+  const arrivalTimes = stops.map(stop =>
+    gtfsTimeToDate(baseDate, stop.arrivalTime, stop.dayOffset, timeZone)
+  );
+
+  const effectiveShapeCoords = normalizeShapeDirection(shapeCoords, stops);
 
   // Calculate cumulative distances along the shape
-  const shapeCumulativeDistances = calculateCumulativeDistances(shapeCoords);
+  const shapeCumulativeDistances = calculateCumulativeDistances(effectiveShapeCoords);
 
   // For each stop, find the closest point on the shape
   const stopShapeIndices: { stopIndex: number; shapeIndex: number; distance: number }[] = [];
@@ -313,8 +502,8 @@ export function mapShapeToSchedule(
     let minDistance = Infinity;
     let closestShapeIdx = 0;
 
-    for (let shapeIdx = 0; shapeIdx < shapeCoords.length; shapeIdx++) {
-      const dist = calculateDistance(stop.coordinates, shapeCoords[shapeIdx]);
+    for (let shapeIdx = 0; shapeIdx < effectiveShapeCoords.length; shapeIdx++) {
+      const dist = calculateDistance(stop.coordinates, effectiveShapeCoords[shapeIdx]);
       if (dist < minDistance) {
         minDistance = dist;
         closestShapeIdx = shapeIdx;
@@ -329,7 +518,7 @@ export function mapShapeToSchedule(
   }
 
   // Now interpolate times for each shape point
-  for (let shapeIdx = 0; shapeIdx < shapeCoords.length; shapeIdx++) {
+  for (let shapeIdx = 0; shapeIdx < effectiveShapeCoords.length; shapeIdx++) {
     const shapeDistance = shapeCumulativeDistances[shapeIdx];
 
     // Find which two stops this shape point is between
@@ -351,8 +540,8 @@ export function mapShapeToSchedule(
     const beforeStop = stops[beforeStopMapping.stopIndex];
     const afterStop = stops[afterStopMapping.stopIndex];
 
-    const beforeTime = gtfsTimeToDate(baseDate, beforeStop.departureTime, beforeStop.dayOffset);
-    const afterTime = gtfsTimeToDate(baseDate, afterStop.arrivalTime, afterStop.dayOffset);
+    const beforeTime = departureTimes[beforeStopMapping.stopIndex];
+    const afterTime = arrivalTimes[afterStopMapping.stopIndex];
 
     const distanceFraction =
       afterStopMapping.distance > beforeStopMapping.distance
@@ -363,11 +552,13 @@ export function mapShapeToSchedule(
     const interpolatedTime = interpolateTime(beforeTime, afterTime, distanceFraction);
 
     result.push({
-      coord: shapeCoords[shapeIdx],
+      coord: effectiveShapeCoords[shapeIdx],
       time: interpolatedTime,
     });
   }
 
+  shapeScheduleCache.set(cacheKey, result);
+  pruneCache(shapeScheduleCache);
   return result;
 }
 
@@ -401,11 +592,22 @@ export function calculateRouteSegmentColors(
   schedule: ProcessedTrip,
   selectedDate: Date,
   shapeCoords?: Coordinate[],
-  samplePoints: number = DEFAULT_SAMPLE_POINTS
+  samplePoints: number = DEFAULT_SAMPLE_POINTS,
+  timeZone: string = DEFAULT_AGENCY_TIMEZONE
 ): SunlightSegment[] {
   if (schedule.stops.length < 2) {
     console.warn('Schedule must have at least 2 stops');
     return [];
+  }
+
+  const shapeKey = shapeCoords
+    ? `${shapeCoords.length}:${shapeCoords[0]?.[0]}:${shapeCoords[0]?.[1]}:${shapeCoords[shapeCoords.length - 1]?.[0]}:${shapeCoords[shapeCoords.length - 1]?.[1]}`
+    : 'stops-only';
+  const dateKey = `${selectedDate.getUTCFullYear()}-${selectedDate.getUTCMonth() + 1}-${selectedDate.getUTCDate()}`;
+  const cacheKey = `${schedule.tripId}|${schedule.shapeId || ''}|${shapeKey}|${dateKey}|${samplePoints}|${timeZone}`;
+  const cachedSegments = segmentCache.get(cacheKey);
+  if (cachedSegments) {
+    return cachedSegments;
   }
 
   // Use shape coordinates if provided, otherwise fall back to stop coordinates
@@ -413,15 +615,15 @@ export function calculateRouteSegmentColors(
   let timePoints: { coord: Coordinate; time: Date }[];
 
   if (shapeCoords && shapeCoords.length > 0) {
-    // Use shape coordinates with interpolated times
-    pathCoords = shapeCoords;
-    timePoints = mapShapeToSchedule(shapeCoords, schedule, selectedDate);
+    // Use shape coordinates with interpolated times (ensure direction matches stops)
+    pathCoords = normalizeShapeDirection(shapeCoords, schedule.stops);
+    timePoints = mapShapeToSchedule(pathCoords, schedule, selectedDate, timeZone);
   } else {
     // Fall back to stop coordinates
     pathCoords = schedule.stops.map(stop => stop.coordinates);
     timePoints = schedule.stops.map(stop => ({
       coord: stop.coordinates,
-      time: gtfsTimeToDate(selectedDate, stop.departureTime, stop.dayOffset),
+      time: gtfsTimeToDate(selectedDate, stop.departureTime, stop.dayOffset, timeZone),
     }));
   }
 
@@ -494,6 +696,8 @@ export function calculateRouteSegmentColors(
     });
   }
 
+  segmentCache.set(cacheKey, segments);
+  pruneCache(segmentCache);
   return segments;
 }
 
