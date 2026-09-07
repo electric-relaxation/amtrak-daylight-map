@@ -1,41 +1,76 @@
-# dependencies
-/node_modules
+# JavaScript dependencies
+/node_modules/
 /.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+/.pnp.*
+/.yarn/*
+!/.yarn/patches/
+!/.yarn/plugins/
+!/.yarn/releases/
+!/.yarn/versions/
 
-# testing
-/coverage
-
-# next.js
+# Framework caches, generated types, and build output
 /.next/
 /.vinext/
+/.vite/
+/.cache/
 /out/
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# local environment
-.env*
-
-# deployment and generated files
-.vercel
-next-env.d.ts
 /dist/
+/dist-cloudflare/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local deployment state (keep .openai/hosting.json and Wrangler configs)
 /.wrangler/
+/.vercel/
+
+# Local credentials; sanitized example files may be committed
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
+*.pem
+*.key
+
+# Python importer/test caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Test reports and coverage
+/coverage/
+/htmlcov/
+.coverage
+.coverage.*
+/test-results/
+/playwright-report/
+
+# Logs and temporary working output
+*.log
 /outputs/
 /work/
+/tmp/
+/temp/
 
-/dist-cloudflare/
-*.tsbuildinfo
+# Downloaded raw feeds and interrupted imports; retain public/data/*.json
+GTFS.zip
+GRGTFS.zip
+amtrak-gtfs*.zip
+goldrunner-gtfs*.zip
+/public/data/*.tmp
+
+# OS and editor temporary files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
