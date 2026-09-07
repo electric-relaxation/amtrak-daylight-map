@@ -236,6 +236,18 @@ export default function Home() {
       }),
     [drawn, date, dark],
   );
+  // Cache grayscale colors so panning and focusing do not recalculate sunlight.
+  const mutedColors = useMemo(
+    () =>
+      colors.map((route) =>
+        route.map((color) => {
+          const [r, g, b] = color.match(/\d+/g)!.map(Number);
+          const gray = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+          return `rgb(${gray},${gray},${gray})`;
+        }),
+      ),
+    [colors],
+  );
   const stationIds = useMemo(
     () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
     [shown],
@@ -278,7 +290,8 @@ export default function Home() {
       c.lineJoin = 'round';
       for (const idx of order) {
         const { trip, points } = drawn[idx];
-        c.globalAlpha = selected && trip.route !== selected ? 0.22 : 1;
+        const muted = !!selected && trip.route !== selected;
+        c.globalAlpha = muted ? 0.22 : 1;
         c.lineWidth = (trip.route === selected ? 3.8 : 2.5) / view.k;
         // A contrasting casing keeps yellow and blue legible over borders in either theme.
         c.strokeStyle = dark ? '#09151e' : '#f9fcff';
@@ -288,7 +301,7 @@ export default function Home() {
         c.stroke();
         c.lineWidth -= 1.8 / view.k;
         for (let i = 1; i < points.length; i++) {
-          c.strokeStyle = colors[idx][i];
+          c.strokeStyle = muted ? mutedColors[idx][i] : colors[idx][i];
           c.beginPath();
           c.moveTo(points[i - 1].x, points[i - 1].y);
           c.lineTo(points[i].x, points[i].y);
@@ -338,6 +351,7 @@ export default function Home() {
   }, [
     drawn,
     colors,
+    mutedColors,
     data,
     states,
     view,
