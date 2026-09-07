@@ -11,6 +11,8 @@ npm ci
 npm run dev
 ```
 
+Map controls: drag to pan, double-click to zoom at the cursor, and pinch with two fingers on a touchscreen or trackpad to zoom around the gesture. Escape clears the focused route and station. Zoom stays between 1× and 8×; the reset button returns to the national view.
+
 Open the local URL printed in the terminal. The map is available at `/` and `/amtrak-map`. To check it:
 
 ```sh

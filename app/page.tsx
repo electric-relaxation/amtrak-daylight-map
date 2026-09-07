@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { geoAlbers } from 'd3-geo';
+import { MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
   Sun,
   Moon,
@@ -120,14 +121,60 @@ export default function Home() {
     [],
   );
   const canvas = useRef<HTMLCanvasElement>(null),
-    mapbox = useRef<HTMLDivElement>(null),
-    drag = useRef<{
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      moved: boolean;
-    } | null>(null);
+    mapbox = useRef<HTMLDivElement>(null);
+  const gestures = useRef(new MapGestures());
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  function updateView(next: MapView) {
+    viewRef.current = next;
+    setView(next);
+  }
+  function mapPoint(clientX: number, clientY: number) {
+    const rect = mapbox.current!.getBoundingClientRect();
+    const scale = Math.min(rect.width / 1000, rect.height / 640);
+    return {
+      x: (clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale,
+      y: (clientY - rect.top - (rect.height - 640 * scale) / 2) / scale,
+      scale,
+    };
+  }
+  useEffect(() => {
+    const clearFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing)
+        return;
+      setSelected('');
+      setStop('');
+      setHover(null);
+    };
+    window.addEventListener('keydown', clearFocus);
+    const element = canvas.current;
+    const pinchWheel = (event: WheelEvent) => {
+      // Trackpads expose pinch as Ctrl+wheel. Leave normal scrolling/page zoom
+      // outside the map alone and keep the pinch centered on the pointer.
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const delta =
+        event.deltaY *
+        (event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? element!.clientHeight
+            : 1);
+      updateView(
+        zoomAt(
+          viewRef.current,
+          Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.01),
+          mapPoint(event.clientX, event.clientY),
+        ),
+      );
+      setHover(null);
+    };
+    element?.addEventListener('wheel', pinchWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', clearFocus);
+      element?.removeEventListener('wheel', pinchWheel);
+    };
+  }, []);
   useEffect(() => {
     Promise.all([
       fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/data/amtrak.json`).then(
@@ -379,15 +426,8 @@ export default function Home() {
     setHover(null);
   }
   function zoom(factor: number) {
-    setView((v) => {
-      const k = Math.max(1, Math.min(8, v.k * factor)),
-        r = k / v.k;
-      return {
-        k,
-        x: k === 1 ? 0 : 500 - (500 - v.x) * r,
-        y: k === 1 ? 0 : 320 - (320 - v.y) * r,
-      };
-    });
+    updateView(zoomAt(viewRef.current, factor, { x: 500, y: 320 }));
+    setHover(null);
   }
   function hit(e: React.PointerEvent<HTMLCanvasElement>) {
     if (!mapbox.current || !data) return;
@@ -623,44 +663,56 @@ export default function Home() {
             <canvas
               ref={canvas}
               aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
+              onDoubleClick={(e) => {
+                e.preventDefault();
+                updateView(
+                  zoomAt(viewRef.current, 2, mapPoint(e.clientX, e.clientY)),
+                );
+                setHover(null);
+              }}
               onPointerDown={(e) => {
+                if (e.button !== 0) return;
                 e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = {
-                  x: e.clientX,
-                  y: e.clientY,
-                  vx: view.x,
-                  vy: view.y,
-                  moved: false,
-                };
+                const point = mapPoint(e.clientX, e.clientY);
+                gestures.current.down(
+                  e.pointerId,
+                  point,
+                  viewRef.current,
+                  4 / point.scale,
+                );
+                setHover(null);
               }}
               onPointerMove={(e) => {
-                const d = drag.current;
-                if (d) {
-                  const box = mapbox.current!;
-                  const scale = Math.min(
-                    box.clientWidth / 1000,
-                    box.clientHeight / 640,
-                  );
-                  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)
-                    d.moved = true;
-                  setView({
-                    ...view,
-                    x: d.vx + (e.clientX - d.x) / scale,
-                    y: d.vy + (e.clientY - d.y) / scale,
-                  });
+                if (!gestures.current.has(e.pointerId)) {
+                  if (e.pointerType === 'mouse') hit(e);
+                  return;
+                }
+                const next = gestures.current.move(
+                  e.pointerId,
+                  mapPoint(e.clientX, e.clientY),
+                );
+                if (next) {
+                  updateView(next);
                   setHover(null);
-                } else hit(e);
+                }
               }}
               onPointerUp={(e) => {
-                if (!drag.current?.moved) {
+                const next = gestures.current.move(
+                  e.pointerId,
+                  mapPoint(e.clientX, e.clientY),
+                );
+                if (next) updateView(next);
+                if (gestures.current.up(e.pointerId, viewRef.current)) {
                   const h = hit(e);
                   if (h?.routes.length === 1) choose(h.routes[0]);
                   if (h?.station) setStop(h.station);
                 }
-                drag.current = null;
               }}
-              onPointerCancel={() => {
-                drag.current = null;
+              onPointerCancel={(e) => {
+                gestures.current.up(e.pointerId, viewRef.current, true);
+              }}
+              onLostPointerCapture={(e) => {
+                gestures.current.up(e.pointerId, viewRef.current, true);
               }}
             />
             {!data && (
@@ -703,7 +755,10 @@ export default function Home() {
             </button>
             <button
               aria-label="Reset map view"
-              onClick={() => setView({ k: 1, x: 0, y: 0 })}
+              onClick={() => {
+                updateView({ k: 1, x: 0, y: 0 });
+                setHover(null);
+              }}
             >
               <Maximize size={17} />
             </button>
@@ -721,7 +776,7 @@ export default function Home() {
               </span>
             </div>
             <span className="map-hint">
-              Drag to pan · Select a route to explore
+              Drag to pan · Double-click or pinch to zoom · Esc to clear focus
             </span>
           </div>
         </section>
