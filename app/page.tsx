@@ -236,18 +236,6 @@ export default function Home() {
       }),
     [drawn, date, dark],
   );
-  // Cache grayscale colors so panning and focusing do not recalculate sunlight.
-  const mutedColors = useMemo(
-    () =>
-      colors.map((route) =>
-        route.map((color) => {
-          const [r, g, b] = color.match(/\d+/g)!.map(Number);
-          const gray = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-          return `rgb(${gray},${gray},${gray})`;
-        }),
-      ),
-    [colors],
-  );
   const stationIds = useMemo(
     () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
     [shown],
@@ -291,8 +279,18 @@ export default function Home() {
       for (const idx of order) {
         const { trip, points } = drawn[idx];
         const muted = !!selected && trip.route !== selected;
-        c.globalAlpha = muted ? 0.22 : 1;
+        c.globalAlpha = 1;
         c.lineWidth = (trip.route === selected ? 3.8 : 2.5) / view.k;
+        if (muted) {
+          // Opaque, uniform gray keeps overlaps and daylight changes equally quiet.
+          c.strokeStyle = dark ? '#53616c' : '#98a1a6';
+          c.beginPath();
+          points.forEach((p, i) =>
+            i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y),
+          );
+          c.stroke();
+          continue;
+        }
         // A contrasting casing keeps yellow and blue legible over borders in either theme.
         c.strokeStyle = dark ? '#09151e' : '#f9fcff';
         c.beginPath();
@@ -301,7 +299,7 @@ export default function Home() {
         c.stroke();
         c.lineWidth -= 1.8 / view.k;
         for (let i = 1; i < points.length; i++) {
-          c.strokeStyle = muted ? mutedColors[idx][i] : colors[idx][i];
+          c.strokeStyle = colors[idx][i];
           c.beginPath();
           c.moveTo(points[i - 1].x, points[i - 1].y);
           c.lineTo(points[i].x, points[i].y);
@@ -351,7 +349,6 @@ export default function Home() {
   }, [
     drawn,
     colors,
-    mutedColors,
     data,
     states,
     view,
