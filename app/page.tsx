@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  stationLabel,
   type Data,
   type Trip,
   available,
@@ -41,8 +42,6 @@ import {
 const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; sec: number };
 type DrawTrip = { trip: Trip; points: Sample[] };
-const clean = (s: string) =>
-  s.replace(/ Amtrak (Station|Stop)/g, '').replace(/ Union Station/g, '');
 function Choice({
   label,
   value,
@@ -384,9 +383,9 @@ export default function Home() {
         c.font = `${14 / view.k}px Arial`;
         c.lineWidth = 4 / view.k;
         c.strokeStyle = dark ? '#0c1923' : '#eff4f6';
-        c.strokeText(clean(s.name), p[0] + 10 / view.k, p[1] - 8 / view.k);
+        c.strokeText(stationLabel(s), p[0] + 10 / view.k, p[1] - 8 / view.k);
         c.fillStyle = dark ? '#e8eef1' : '#182d3c';
-        c.fillText(clean(s.name), p[0] + 10 / view.k, p[1] - 8 / view.k);
+        c.fillText(stationLabel(s), p[0] + 10 / view.k, p[1] - 8 / view.k);
       }
     }
     render();
@@ -591,7 +590,7 @@ export default function Home() {
                     }}
                     options={choices[selected].map((t) => ({
                       value: t.id,
-                      label: `${t.number} · ${clean(data!.stops[t.stops[0][0]].name)} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
+                      label: `${t.number} · ${stationLabel(data!.stops[t.stops[0][0]])} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
                     }))}
                   />
                   <div className="trip-summary">
@@ -621,7 +620,7 @@ export default function Home() {
                             style={{ background: lightColor(a, dark) }}
                           />
                           <span>
-                            <strong>{clean(station.name)}</strong>
+                            <strong>{stationLabel(station)}</strong>
                             <small>
                               {clockTime(
                                 epoch,
@@ -732,7 +731,7 @@ export default function Home() {
                 }}
               >
                 {hover.station && (
-                  <strong>{clean(data!.stops[hover.station].name)}</strong>
+                  <strong>{stationLabel(data!.stops[hover.station])}</strong>
                 )}
                 {hover.routes.map((id) => (
                   <button key={id} onClick={() => choose(id)}>

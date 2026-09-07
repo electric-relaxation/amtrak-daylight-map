@@ -2,10 +2,17 @@ import * as SunCalc from 'suncalc';
 export type Stop = {
   id: string;
   name: string;
+  state: string;
   lon: number;
   lat: number;
   tz: string;
 };
+export function stationLabel(station: Stop) {
+  const name = station.name
+    .replace(/ Amtrak (Station|Stop)/g, '')
+    .replace(/ Union Station/g, '');
+  return `${name}, ${station.state}`;
+}
 export type StopTime = [string, number, number, number];
 export type Trip = {
   id: string;

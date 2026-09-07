@@ -7,6 +7,7 @@ import io
 import json
 import math
 import pathlib
+import subprocess
 import urllib.request
 import zipfile
 from collections import defaultdict
@@ -244,6 +245,10 @@ def main():
                 raise ValueError('Nonmonotonic trip '+t['id'])
     if len(data['trips']) < 1000 or len(data['stops']) < 400:
         raise ValueError('Feed coverage unexpectedly small; previous snapshot retained')
+    # Resolve regions before replacing the snapshot; an unknown station fails safely.
+    regions = subprocess.run(['node', str(ROOT/'scripts/station-regions.mjs')],
+                             input=json.dumps(data['stops']), text=True, capture_output=True, check=True)
+    data['stops'] = json.loads(regions.stdout)
     data['meta']['coverage'] = coverage
     out = ROOT/'public/data/amtrak.json'
     temp = out.with_suffix('.tmp')

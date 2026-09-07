@@ -97,3 +97,10 @@ This workflow is prepared, not active in the private Sites source repository. Th
 Tests cover degree units and solar position, DST, overnight and dwell interpolation, calendar exceptions, seasonal fallback, direction filtering, and integrity of every imported trip. Production exports and mounted asset paths are checked. No browser interaction, visual, or real-device performance QA has been performed. Optional WebMCP tools are feature-detected (`configure_daylight_map`, `read_daylight_map`); no supported live WebMCP validation context was available, so those tools are unverified. The map works without them.
 
 For future refinement, prioritize real-device testing, overlapping-route comparison at high zoom, and checking reconstructed track paths against service advisories. This is an unofficial planning aid; check Amtrak before booking.
+
+Station labels include state or Canadian province abbreviations. During feed import,
+`scripts/station-regions.mjs` resolves US stations against the Census boundaries in
+`us-atlas`; explicit overrides cover Canadian stations and Quantico's simplified
+coastline ([Amtrak station details](https://www.amtrak.com/stations/qan)). An unresolved
+station stops the refresh before it replaces the existing data. Node dependencies
+must be installed before running the Python importer.
