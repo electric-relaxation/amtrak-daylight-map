@@ -146,10 +146,9 @@ export default function Home() {
     };
     window.addEventListener('keydown', clearFocus);
     const element = canvas.current;
-    const pinchWheel = (event: WheelEvent) => {
-      // Trackpads expose pinch as Ctrl+wheel. Leave normal scrolling/page zoom
-      // outside the map alone and keep the pinch centered on the pointer.
-      if (!event.ctrlKey) return;
+    const wheelZoom = (event: WheelEvent) => {
+      // Handle wheels only over the canvas; Ctrl+wheel is trackpad pinch.
+      if (event.deltaY === 0) return;
       event.preventDefault();
       const delta =
         event.deltaY *
@@ -161,16 +160,19 @@ export default function Home() {
       updateView(
         zoomAt(
           viewRef.current,
-          Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.01),
+          Math.exp(
+            -Math.max(-100, Math.min(100, delta)) *
+              (event.ctrlKey ? 0.01 : 0.002),
+          ),
           mapPoint(event.clientX, event.clientY),
         ),
       );
       setHover(null);
     };
-    element?.addEventListener('wheel', pinchWheel, { passive: false });
+    element?.addEventListener('wheel', wheelZoom, { passive: false });
     return () => {
       window.removeEventListener('keydown', clearFocus);
-      element?.removeEventListener('wheel', pinchWheel);
+      element?.removeEventListener('wheel', wheelZoom);
     };
   }, []);
   useEffect(() => {
@@ -769,7 +771,8 @@ export default function Home() {
               </span>
             </div>
             <span className="map-hint">
-              Drag to pan · Double-click or pinch to zoom · Esc to clear focus
+              Drag to pan · Scroll, double-click or pinch to zoom · Esc to clear
+              focus
             </span>
           </div>
         </section>

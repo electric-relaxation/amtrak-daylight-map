@@ -104,3 +104,7 @@ Station labels include state or Canadian province abbreviations. During feed imp
 coastline ([Amtrak station details](https://www.amtrak.com/stations/qan)). An unresolved
 station stops the refresh before it replaces the existing data. Node dependencies
 must be installed before running the Python importer.
+
+Scroll over the map to zoom toward the pointer (up to zoom in, down to zoom out).
+Mouse-wheel zoom uses a gentler rate than trackpad pinch; scrolling the sidebar
+continues to scroll its route or station list.
