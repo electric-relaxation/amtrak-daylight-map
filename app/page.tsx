@@ -699,7 +699,11 @@ export default function Home() {
           <div
             className="mapbox"
             ref={mapbox}
-            onPointerLeave={() => setHover(null)}
+            onPointerLeave={(e) => {
+              // Touch emits pointerleave on finger lift, immediately after the
+              // tap opens this popup. Only mouse hover should dismiss on leave.
+              if (e.pointerType === 'mouse') setHover(null);
+            }}
           >
             <canvas
               ref={canvas}
