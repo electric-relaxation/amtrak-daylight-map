@@ -636,6 +636,11 @@ h1 {
     padding-right: 20px;
   }
 }
+.mobile-route-link,
+.mobile-date-toggle,
+.date-status-brief {
+  display: none;
+}
 @media (max-width: 760px) {
   .app {
     display: flex;
@@ -682,7 +687,8 @@ h1 {
     width: 100%;
     border-right: 0;
     border-top: 1px solid var(--border);
-    max-height: 440px;
+    max-height: none;
+    overflow: visible;
   }
   .panel-top {
     padding: 20px 20px 10px;
@@ -696,11 +702,59 @@ h1 {
   .direction-grid {
     max-width: 350px;
   }
-  .route-list {
-    max-height: 210px;
-  }
+  .route-list,
   .route-detail {
-    max-height: 300px;
+    max-height: none;
+    overflow: visible;
+    flex: none;
+    scroll-margin-top: 16px;
+  }
+  .mobile-route-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 20px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--foreground);
+    text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .mobile-route-link svg {
+    transform: rotate(90deg);
+    flex-shrink: 0;
+  }
+  .mobile-date-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .mobile-date-toggle svg {
+    transform: rotate(-90deg);
+  }
+  .mobile-date-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  .datebar[data-expanded='false'] .year-slider,
+  .datebar[data-expanded='false'] .seasons,
+  .datebar[data-expanded='false'] .date-status-full {
+    display: none;
+  }
+  .datebar[data-expanded='false'] .date-status-brief {
+    display: inline;
   }
   .route-row {
     padding: 11px;
@@ -711,7 +765,8 @@ h1 {
     z-index: 5;
     flex-wrap: wrap;
     gap: 14px;
-    padding: 16px 20px;
+    min-height: 0;
+    padding: 10px 20px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--background);
     box-shadow: 0 -6px 20px #0001;
   }
@@ -721,7 +776,8 @@ h1 {
   }
   .date-title input {
     font-size: 17px;
-    width: 190px;
+    width: 100%;
+    max-width: 190px;
   }
   .date-title .eyebrow {
     font-size: 12px;
@@ -733,7 +789,8 @@ h1 {
   .seasons {
     display: flex;
     flex-wrap: wrap;
-    max-width: 175px;
+    flex-basis: 100%;
+    max-width: none;
     gap: 5px;
   }
   .seasons button {

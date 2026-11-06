@@ -88,6 +88,7 @@ export default function Home() {
     [picks, setPicks] = useState<Record<string, string>>({}),
     [stop, setStop] = useState(''),
     [about, setAbout] = useState(false);
+  const [dateExpanded, setDateExpanded] = useState(false);
   const hoverPopup = useRef<HTMLDivElement>(null);
   const sampleCache = useRef(new Map<string, DrawTrip>());
   const [view, setView] = useState({ k: 1, x: 0, y: 0 }),
@@ -563,7 +564,7 @@ export default function Home() {
             </button>
           )}
           {!route ? (
-            <div className="route-list">
+            <div className="route-list" id="route-content" tabIndex={-1}>
               <div className="list-heading">
                 ROUTES <span>{new Set(shown.map((t) => t.route)).size}</span>
               </div>
@@ -580,7 +581,7 @@ export default function Home() {
               ))}
             </div>
           ) : (
-            <div className="route-detail">
+            <div className="route-detail" id="route-content" tabIndex={-1}>
               <h2 className="route-title">{route.name}</h2>
               {trip ? (
                 <>
@@ -677,6 +678,25 @@ export default function Home() {
             </div>
           )}
         </aside>
+        <button
+          className="mobile-route-link"
+          onClick={() => {
+            setDateExpanded(false);
+            const content = document.getElementById('route-content');
+            content?.focus({ preventScroll: true });
+            content?.scrollIntoView({
+              behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+                .matches
+                ? 'auto'
+                : 'smooth',
+              block: 'start',
+            });
+          }}
+          aria-controls="route-content"
+        >
+          <span>{route ? `${route.name} details` : 'Browse routes'}</span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
         <section className="map-section" aria-label="Interactive daylight map">
           <div className="map-heading">
             <div className="map-actions">
@@ -829,7 +849,7 @@ export default function Home() {
           </div>
         </section>
       </div>
-      <footer className="datebar">
+      <footer className="datebar" data-expanded={dateExpanded}>
         <div className="date-title">
           <span className="eyebrow">DEPARTURE DATE</span>
           <input
@@ -844,12 +864,26 @@ export default function Home() {
             }}
           />
           <span className="date-status">
-            {preview
-              ? 'Seasonal preview · timetable may change'
-              : 'Within feed validity'}
+            <span className="date-status-full">
+              {preview
+                ? 'Seasonal preview · timetable may change'
+                : 'Within feed validity'}
+            </span>
+            <span className="date-status-brief">
+              {preview ? 'Seasonal preview' : 'Within feed validity'}
+            </span>
           </span>
         </div>
-        <div className="year-slider">
+        <button
+          className="mobile-date-toggle"
+          aria-expanded={dateExpanded}
+          aria-controls="date-slider date-seasons"
+          onClick={() => setDateExpanded((expanded) => !expanded)}
+        >
+          {dateExpanded ? 'Less' : 'Date options'}
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+        <div className="year-slider" id="date-slider">
           <Slider
             aria-label="Day of year"
             value={[day]}
@@ -879,7 +913,7 @@ export default function Home() {
               ))}
           </div>
         </div>
-        <div className="seasons">
+        <div className="seasons" id="date-seasons">
           {[
             ['Spring', '03-20'],
             ['Summer', '06-21'],
