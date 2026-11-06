@@ -83,6 +83,7 @@ export default function Home() {
     [picks, setPicks] = useState<Record<string, string>>({}),
     [stop, setStop] = useState(''),
     [about, setAbout] = useState(false);
+  const hoverPopup = useRef<HTMLDivElement>(null);
   const sampleCache = useRef(new Map<string, DrawTrip>());
   const [view, setView] = useState({ k: 1, x: 0, y: 0 }),
     [hover, setHover] = useState<{
@@ -429,10 +430,28 @@ export default function Home() {
     updateView(zoomAt(viewRef.current, factor, { x: 500, y: 320 }));
     setHover(null);
   }
-  function hit(e: React.PointerEvent<HTMLCanvasElement>) {
+  function hit(
+    e: React.PointerEvent<HTMLCanvasElement>,
+    preservePopup = false,
+  ) {
     if (!mapbox.current || !data) return;
     const rect = mapbox.current.getBoundingClientRect(),
       scale = Math.min(rect.width / 1000, rect.height / 640);
+    // Keep a stationary, traversable bridge between the track and its popup.
+    // Canvas clicks still hit-test normally; only passive mouse movement sticks.
+    if (preservePopup && hover && hoverPopup.current) {
+      const popup = hoverPopup.current.getBoundingClientRect();
+      const anchorX = rect.left + hover.x;
+      const anchorY = rect.top + hover.y;
+      const padding = 12;
+      if (
+        e.clientX >= Math.min(anchorX, popup.left) - padding &&
+        e.clientX <= Math.max(anchorX, popup.right) + padding &&
+        e.clientY >= Math.min(anchorY, popup.top) - padding &&
+        e.clientY <= Math.max(anchorY, popup.bottom) + padding
+      )
+        return hover;
+    }
     const x =
         ((e.clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale -
           view.x) /
@@ -467,7 +486,16 @@ export default function Home() {
             station,
           }
         : null;
-    setHover(found);
+    setHover((previous) =>
+      preservePopup &&
+      previous &&
+      found &&
+      previous.station === found.station &&
+      previous.routes.length === found.routes.length &&
+      previous.routes.every((id) => found.routes.includes(id))
+        ? previous
+        : found,
+    );
     return found;
   }
   return (
@@ -654,7 +682,11 @@ export default function Home() {
               </button>
             </div>
           </div>
-          <div className="mapbox" ref={mapbox}>
+          <div
+            className="mapbox"
+            ref={mapbox}
+            onPointerLeave={() => setHover(null)}
+          >
             <canvas
               ref={canvas}
               aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
@@ -679,7 +711,7 @@ export default function Home() {
               }}
               onPointerMove={(e) => {
                 if (!gestures.current.has(e.pointerId)) {
-                  if (e.pointerType === 'mouse') hit(e);
+                  if (e.pointerType === 'mouse') hit(e, true);
                   return;
                 }
                 const next = gestures.current.move(
@@ -717,6 +749,7 @@ export default function Home() {
             )}
             {hover && (
               <div
+                ref={hoverPopup}
                 className="map-tooltip"
                 style={{
                   left: Math.min(
