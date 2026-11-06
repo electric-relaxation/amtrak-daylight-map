@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
+  localDepartureSeconds,
   active,
   available,
   serviceEpoch,
@@ -187,4 +188,16 @@ test('both Empire Builder branches stay on the map in either direction and when 
         assert.ok(visible.every((t) => t.direction === ew));
       }
     }
+});
+
+test('picker sorts Pacific evening trains after morning trains despite Eastern feed rollover', () => {
+  const evening = data.trips.find((t) => t.number === '551');
+  const morning = data.trips.find((t) => t.number === '521');
+  for (const date of ['2026-11-05', '2026-09-09']) {
+    assert.equal(localDepartureSeconds(data, evening, date), 21 * 3600 + 3 * 60);
+    assert.equal(localDepartureSeconds(data, morning, date), 4 * 3600 + 20 * 60);
+    const ordered = [evening, morning].sort((a, b) =>
+      localDepartureSeconds(data, a, date) - localDepartureSeconds(data, b, date));
+    assert.equal(ordered[0].number, '521');
+  }
 });

@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/select';
 import {
   stationLabel,
+  localDepartureSeconds,
   type Data,
   type Trip,
   available,
@@ -609,10 +610,8 @@ export default function Home() {
                     options={[...choices[selected]]
                       .sort(
                         (a, b) =>
-                          serviceEpoch(date, a.timezone) +
-                            a.stops[0][2] * 1000 -
-                            (serviceEpoch(date, b.timezone) +
-                              b.stops[0][2] * 1000) ||
+                          localDepartureSeconds(data!, a, date) -
+                            localDepartureSeconds(data!, b, date) ||
                           a.number.localeCompare(b.number, undefined, {
                             numeric: true,
                           }),

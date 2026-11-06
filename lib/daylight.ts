@@ -198,3 +198,20 @@ export function clockTime(epoch: number, seconds: number, tz: string) {
     timeZoneName: 'short',
   }).format(new Date(epoch + seconds * 1000));
 }
+
+// Picker ordering follows the displayed origin-local clock, not the feed day.
+export function localDepartureSeconds(data: Data, trip: Trip, date: string) {
+  const departure = trip.stops[0];
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: data.stops[departure[0]].tz,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(
+    new Date(serviceEpoch(date, trip.timezone) + departure[2] * 1000),
+  );
+  const value = (type: string) =>
+    Number(parts.find((part) => part.type === type)!.value);
+  return value('hour') * 3600 + value('minute') * 60 + value('second');
+}
