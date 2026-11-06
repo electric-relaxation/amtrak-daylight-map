@@ -885,6 +885,8 @@ export default function Home() {
         </button>
         <div className="year-slider" id="date-slider">
           <Slider
+            // Percentage positioning also works when the mobile panel starts hidden.
+            thumbAlignment="center"
             aria-label="Day of year"
             value={[day]}
             min={0}
