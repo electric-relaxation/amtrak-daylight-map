@@ -209,13 +209,30 @@ h1 {
 .choice {
   width: 100%;
   min-height: 38px;
+  height: auto !important;
   font-size: 14px !important;
   white-space: normal !important;
   background: var(--background);
   border-radius: 5px !important;
 }
 .choice [data-slot='select-value'] {
+  display: block;
+  min-width: 0;
   white-space: normal;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  overflow-wrap: anywhere;
+}
+.train-options[data-slot='select-content'] {
+  width: max-content;
+  min-width: min(var(--anchor-width), calc(100vw - 24px));
+  max-width: min(var(--available-width), calc(100vw - 24px));
+}
+.train-options [data-slot='select-item'] > span:first-child {
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .route-list,
 .route-detail {

@@ -61,7 +61,11 @@ function Choice({
       <SelectTrigger aria-label={label} className="choice">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent
+        className="train-options"
+        align="start"
+        alignItemWithTrigger={false}
+      >
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.label}
@@ -602,10 +606,21 @@ export default function Home() {
                       });
                       setStop('');
                     }}
-                    options={choices[selected].map((t) => ({
-                      value: t.id,
-                      label: `${t.number} · ${stationLabel(data!.stops[t.stops[0][0]])} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
-                    }))}
+                    options={[...choices[selected]]
+                      .sort(
+                        (a, b) =>
+                          serviceEpoch(date, a.timezone) +
+                            a.stops[0][2] * 1000 -
+                            (serviceEpoch(date, b.timezone) +
+                              b.stops[0][2] * 1000) ||
+                          a.number.localeCompare(b.number, undefined, {
+                            numeric: true,
+                          }),
+                      )
+                      .map((t) => ({
+                        value: t.id,
+                        label: `${t.number} · ${stationLabel(data!.stops[t.stops[0][0]])} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
+                      }))}
                   />
                   <div className="trip-summary">
                     <span>TRAIN {trip.number}</span>
