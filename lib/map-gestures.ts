@@ -13,7 +13,7 @@ export function zoomAt(
   anchor: Point,
   destination = anchor,
 ): MapView {
-  const k = Math.max(1, Math.min(8, view.k * factor));
+  const k = Math.max(1, Math.min(32, view.k * factor));
   return {
     k,
     x: destination.x - ((anchor.x - view.x) * k) / view.k,

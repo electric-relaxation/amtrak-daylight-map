@@ -18,7 +18,7 @@ test('zoom clamps at either limit without anchor drift', () => {
   const anchor = { x: 125, y: 250 };
   for (const factor of [0.001, 1000]) {
     const next = zoomAt({ k: 2, x: 20, y: -40 }, factor, anchor);
-    assert.equal(next.k, factor < 1 ? 1 : 8);
+    assert.equal(next.k, factor < 1 ? 1 : 32);
     assert.deepEqual(
       location(next, anchor),
       location({ k: 2, x: 20, y: -40 }, anchor),
