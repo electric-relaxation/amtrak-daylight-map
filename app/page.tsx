@@ -731,6 +731,7 @@ export default function Home() {
                 if (next) updateView(next);
                 if (gestures.current.up(e.pointerId, viewRef.current)) {
                   const h = hit(e);
+                  if (h === null) choose('');
                   if (h?.routes.length === 1) choose(h.routes[0]);
                   if (h?.station) setStop(h.station);
                 }
