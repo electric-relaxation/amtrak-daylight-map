@@ -720,7 +720,7 @@ export default function Home() {
                       const detail = `${stationLabel(station)}, ${localDay}, ${row.fullTime}, ${lightName(row.altitude)}`;
                       return (
                         <Fragment key={station.id + i}>
-                          {i > 0 && itinerary[i - 1].localDay !== localDay && (
+                          {(i === 0 || itinerary[i - 1].localDay !== localDay) && (
                             <div className="stop-date">{localDay}</div>
                           )}
                           <button
