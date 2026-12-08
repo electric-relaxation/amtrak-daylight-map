@@ -79,6 +79,19 @@ export function active(data: Data, t: Trip, date: string) {
     !!c.days[new Date(date + 'T12:00:00Z').getUTCDay()]
   );
 }
+const branches: Record<string, { terminals: string[]; junction: string; label: string }> = {
+  'Empire Builder': { terminals: ['SEA', 'PDX'], junction: 'SPK', label: 'Seattle or Portland' },
+  'Lake Shore Limited': { terminals: ['NYP', 'BOS'], junction: 'ALB', label: 'New York or Boston' },
+};
+
+export function routeBranches(name?: string) {
+  return name ? branches[name] : undefined;
+}
+
+function servesTerminal(trip: Trip, terminal: string) {
+  return trip.stops[0][0] === terminal || trip.stops.at(-1)![0] === terminal;
+}
+
 export function available(
   data: Data,
   route: string,
@@ -89,17 +102,14 @@ export function available(
   const candidates = data.trips.filter(
     (t) => t.route === route && (t.direction === ew || t.direction === ns),
   );
-  // Each Empire Builder branch gets its own calendar fallback so neither
-  // terminal disappears merely because the other branch has an active trip.
-  const groups =
-    data.routes.find((r) => r.id === route)?.name === 'Empire Builder'
-      ? ['SEA', 'PDX'].map((terminal) =>
-          candidates.filter(
-            (t) =>
-              t.stops[0][0] === terminal || t.stops.at(-1)![0] === terminal,
-          ),
-        )
-      : [candidates];
+  const branches = routeBranches(data.routes.find((r) => r.id === route)?.name);
+  // Keep each full branch available for previews. Include scheduled short turns too.
+  const groups = branches
+    ? [
+        ...branches.terminals.map((terminal) => candidates.filter((t) => servesTerminal(t, terminal))),
+        candidates.filter((t) => active(data, t, date) && !branches.terminals.some((terminal) => servesTerminal(t, terminal))),
+      ]
+    : [candidates];
   return groups.flatMap((group) => {
     const running = group.filter((t) => active(data, t, date));
     const pool = running.length ? running : group;
@@ -123,14 +133,17 @@ export function visibleTrips(
   return data.routes.flatMap((route) => {
     const candidates = choices[route.id] || [];
     const chosen = candidates.find((t) => tripKey(t) === picks[route.id]);
-    if (route.name === 'Empire Builder') {
-      return ['SEA', 'PDX'].flatMap((terminal) => {
+    const branches = routeBranches(route.name);
+    if (branches) {
+      const visible = branches.terminals.flatMap((terminal) => {
         const branch = candidates.filter(
-          (t) => t.stops[0][0] === terminal || t.stops.at(-1)![0] === terminal,
+          (t) => servesTerminal(t, terminal),
         );
         const t = branch.find((t) => t.id === chosen?.id) || branch[0];
         return t ? [t] : [];
       });
+      if (chosen && !visible.includes(chosen)) visible.push(chosen);
+      return visible;
     }
     const t = chosen || candidates[0];
     return t ? [t] : [];

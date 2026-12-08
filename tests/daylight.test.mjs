@@ -201,3 +201,19 @@ test('picker sorts Pacific evening trains after morning trains despite Eastern f
     assert.equal(ordered[0].number, '521');
   }
 });
+
+test('Lake Shore Limited shows both terminals before and after picking a branch', async () => {
+  const { visibleTrips, tripKey } = await import('../lib/daylight.ts');
+  const { id } = data.routes.find((route) => route.name === 'Lake Shore Limited');
+  for (const date of ['2026-09-07', '2027-06-21']) {
+    for (const direction of ['east', 'west']) {
+      const options = available(data, id, date, direction, 'south');
+      for (const pick of [undefined, ...options]) {
+        const trips = visibleTrips(data, { [id]: options }, pick ? { [id]: tripKey(pick) } : {});
+        const endpoints = trips.map((trip) => direction === 'east' ? trip.stops.at(-1)[0] : trip.stops[0][0]);
+        assert.ok(endpoints.includes('BOS') && endpoints.includes('NYP'));
+        if (pick) assert.ok(trips.includes(pick));
+      }
+    }
+  }
+});

@@ -35,6 +35,7 @@ import {
   type Trip,
   available,
   visibleTrips,
+  routeBranches,
   tripKey,
   serviceEpoch,
   timeAt,
@@ -278,7 +279,6 @@ export default function Home() {
   const trip =
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
-  const empireBuilderId = data?.routes.find((r) => r.name === 'Empire Builder')?.id;
   const route = data?.routes.find((r) => r.id === selected);
   const epoch = useMemo(
     () =>
@@ -540,17 +540,19 @@ export default function Home() {
       d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
     );
     const near = [...new Set(nearby.map((d) => d.trip.route))];
-    const builder = nearby.filter((d) => d.trip.route === empireBuilderId);
+    const branchedRoute = data.routes.find((r) => near.includes(r.id) && routeBranches(r.name));
+    const branches = routeBranches(branchedRoute?.name);
+    const branchHits = nearby.filter((d) => d.trip.route === branchedRoute?.id);
     let branchTrain: Trip | undefined;
-    if (builder.length === 1) {
-      const { trip, points } = builder[0];
-      const junction = trip.stops.find(([id]) => id === 'SPK');
+    if (branches && branchHits.length === 1) {
+      const { trip, points } = branchHits[0];
+      const junction = trip.stops.find(([id]) => id === branches.junction);
       if (junction) {
         const distance = (p: Sample) => (p.x - x) ** 2 + (p.y - y) ** 2;
         const closest = points.reduce((a, b) => distance(a) < distance(b) ? a : b);
-        const onBranch = trip.direction === 'west'
-          ? closest.km > junction[3]
-          : closest.km < junction[3];
+        const onBranch = branches.terminals.includes(trip.stops[0][0])
+          ? closest.km < junction[3]
+          : branches.terminals.includes(trip.stops.at(-1)![0]) && closest.km > junction[3];
         if (onBranch) branchTrain = trip;
       }
     }
@@ -660,9 +662,9 @@ export default function Home() {
               <h2 className="route-title">{route.name}</h2>
               {trip ? (
                 <>
-                  {route.name === 'Empire Builder' && (
+                  {routeBranches(route.name) && (
                     <p className="notice">
-                      Choose a Seattle or Portland train to highlight its branch
+                      Choose a {routeBranches(route.name)?.label} train to highlight its branch
                       and see its stops.
                     </p>
                   )}
@@ -1065,7 +1067,7 @@ export default function Home() {
             rail path.
           </p>
           <p>
-            Empire Builder shows its Seattle and Portland trains together. Other
+            Empire Builder and Lake Shore Limited each show both branches. Other
             routes show one train in its primary east–west or north–south
             direction. Select a route to change trains. Shared tracks can carry
             different daylight colors; focus a route to bring its train to the
