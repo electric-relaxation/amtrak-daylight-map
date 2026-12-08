@@ -47,6 +47,8 @@
 }
 * {
   box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
   border-color: var(--border);
 }
 body {
