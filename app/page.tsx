@@ -35,6 +35,9 @@ import {
   type Trip,
   available,
   visibleTrips,
+  historyStart,
+  archiveForDate,
+  coversDate,
   routeBranches,
   tripKey,
   serviceEpoch,
@@ -124,13 +127,33 @@ function Choice({
   );
 }
 export default function Home() {
-  const [data, setData] = useState<Data | null>(null),
+  const [latest, setLatest] = useState<Data | null>(null),
     [states, setStates] = useState<{ name: string; path: string }[]>([]),
     [error, setError] = useState('');
   const [date, setDate] = useState('2026-09-07'),
     [dark, setDark] = useState(true),
     [ew, setEW] = useState('west'),
     [ns, setNS] = useState('south');
+  const cutoff = historyStart();
+  const archive = latest && archiveForDate(latest, date, cutoff);
+  const [loaded, setLoaded] = useState<{ file: string; data: Data } | null>(null);
+  const [failedArchive, setFailedArchive] = useState('');
+  const data = archive ? (loaded?.file === archive ? loaded.data : null) : latest;
+  useEffect(() => {
+    if (!archive || archive === loaded?.file) return;
+    const controller = new AbortController();
+    setFailedArchive('');
+    fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/data/${archive}`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw Error();
+        return response.json();
+      })
+      .then((snapshot) => {
+        if (!controller.signal.aborted) setLoaded({ file: archive, data: snapshot as Data });
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailedArchive(archive); });
+    return () => controller.abort();
+  }, [archive, loaded?.file]);
   const [selected, setSelected] = useState(''),
     [picks, setPicks] = useState<Record<string, string>>({}),
     [stop, setStop] = useState(''),
@@ -139,7 +162,7 @@ export default function Home() {
   const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
   const hoverPopup = useRef<HTMLDivElement>(null);
-  const sampleCache = useRef(new Map<string, DrawTrip>());
+  const sampleCache = useRef(new WeakMap<Trip, DrawTrip>());
   const [view, setView] = useState({ k: 1, x: 0, y: 0 }),
     [hover, setHover] = useState<{
       x: number;
@@ -148,6 +171,7 @@ export default function Home() {
       branchTrain?: Trip;
       station?: string;
     } | null>(null);
+  useEffect(() => { setHover(null); setStop(''); }, [data]);
   const live = useRef({ date, ew, ns, selected, data });
   live.current = { date, ew, ns, selected, data };
   useEffect(
@@ -248,7 +272,7 @@ export default function Home() {
       ),
     ])
       .then(([d, s]) => {
-        setData(d as Data);
+        setLatest(d as Data);
         setStates(s as { name: string; path: string }[]);
         const today = iso(new Date());
         setDate(today);
@@ -280,6 +304,7 @@ export default function Home() {
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
+  const covered = !!data && !!trip && coversDate(data, trip, date, cutoff);
   const epoch = useMemo(
     () =>
       serviceEpoch(
@@ -321,7 +346,7 @@ export default function Home() {
       !data
         ? []
         : shown.map((trip) => {
-            const cached = sampleCache.current.get(trip.id);
+            const cached = sampleCache.current.get(trip);
             if (cached) return cached;
             const shape = data.shapes[trip.shape];
             const points: Sample[] = [];
@@ -353,8 +378,7 @@ export default function Home() {
               sec: trip.stops.at(-1)![1],
             });
             const entry = { trip, points };
-            if (sampleCache.current.size > 256) sampleCache.current.clear();
-            sampleCache.current.set(trip.id, entry);
+            sampleCache.current.set(trip, entry);
             return entry;
           }),
     [data, shown],
@@ -708,10 +732,12 @@ export default function Home() {
                     <span>TRAIN {trip.number}</span>
                     <strong>{trip.direction}bound</strong>
                   </div>
-                  {!active(data!, trip, date) && (
+                  {(!covered || !active(data!, trip, date)) && (
                     <p className="notice">
-                      No scheduled train in this direction on this date. Showing
-                      a representative timetable for a daylight preview.
+                      {covered
+                        ? 'This train does not run on this date.'
+                        : 'Schedule data is unavailable for this date.'}{' '}
+                      Showing a representative timetable to estimate daylight.
                     </p>
                   )}
                   <div className="stop-list">
@@ -862,10 +888,10 @@ export default function Home() {
             />
             {!data && (
               <div className="map-message" role="status">
-                {error || 'Loading Amtrak routes and schedules…'}
+                {error || (archive && failedArchive === archive ? 'Historical schedule could not be loaded. Reload to try again.' : 'Loading Amtrak routes and schedules…')}
               </div>
             )}
-            {hover && (
+            {hover && data && (
               <div
                 ref={hoverPopup}
                 className="map-tooltip"
@@ -877,12 +903,12 @@ export default function Home() {
                   top: Math.max(12, hover.y - 60),
                 }}
               >
-                {hover.station && (
+                {hover.station && data.stops[hover.station] && (
                   <strong>{stationLabel(data!.stops[hover.station])}</strong>
                 )}
                 {hover.routes.map((id) => (
                   <button key={id} onClick={() => choose(id, hover.branchTrain)}>
-                    {data!.routes.find((r) => r.id === id)?.name}
+                    {data.routes.find((r) => r.id === id)?.name}
                     <ArrowUpRight size={13} />
                   </button>
                 ))}
@@ -1079,10 +1105,10 @@ export default function Home() {
             <li><a href="https://github.com/topojson/us-atlas" target="_blank" rel="noreferrer">US Atlas state boundaries</a></li>
             <li><a href="https://github.com/mourner/suncalc" target="_blank" rel="noreferrer">SunCalc daylight calculations</a></li>
           </ul>
-          {data && (
+          {latest && (
             <p>Schedule data last updated{' '}
-              <time dateTime={data.meta.generated.slice(0, 10)}>
-                {new Date(data.meta.generated.slice(0, 10)).toLocaleDateString('en-US', {
+              <time dateTime={latest.meta.generated.slice(0, 10)}>
+                {new Date(latest.meta.generated.slice(0, 10)).toLocaleDateString('en-US', {
                   dateStyle: 'long', timeZone: 'UTC',
                 })}
               </time>.

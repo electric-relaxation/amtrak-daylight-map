@@ -42,7 +42,7 @@ The normal build produces a portable static site in `dist/client`. `.openai/host
 | Route names | Labels on every line, a color legend, a route list | A route list and map tooltips. Colors remain reserved for sunlight. Select a route for its train picker and stop timetable. |
 | Overlapping tracks | Parallel offset lines, alternating stripes, focus selection | Focus selection: the selected route is drawn on top and other routes fade. At shared track, the tooltip lists nearby routes. Parallel offsets add geographic ambiguity and crowd the Northeast at national scale. |
 | Control placement | Floating panels, fixed sidebar, a single mobile drawer | Desktop sidebar for routes and trains; bottom date controls. On mobile the map comes first, the route panel sits below, and date controls stay at the bottom while scrolling. |
-| Schedule refresh | Live requests from every browser, server database, scheduled static rebuild | Download once daily, validate, rebuild, deploy. A failed update leaves the last successful deployment running. |
+| Schedule refresh | Live requests from every browser, server database, scheduled static rebuild | Download weekly, validate, rebuild, deploy. A failed update leaves the last successful deployment running. |
 
 ## Data and calculation
 
@@ -65,7 +65,7 @@ npm test
 npm run build:cloudflare
 ```
 
-For reproducible offline import: `python3 scripts/update-data.py --zip /path/to/GTFS.zip --gold-zip /path/to/GRGTFS.zip`. Both feeds are refreshed by `data:update` and the daily workflow. Gold Runner’s [developer page](https://goldrunner.com/developer-resources/) documents its separate feed; its [published ZIP](https://d34tiw64n5z4oh.cloudfront.net/wp-content/uploads/GRGTFS.zip) is imported with namespaced identifiers to avoid collisions. The importer records each source SHA-256, timestamp, validity, omissions, and recovery counts. It audits every source train and both directions of every route, then writes the new snapshot atomically after validation. Missing direction coverage fails the update rather than silently removing a direction. Keep the downloaded ZIP if you need to reproduce a historical snapshot exactly.
+For reproducible offline import: `python3 scripts/update-data.py --zip /path/to/GTFS.zip --gold-zip /path/to/GRGTFS.zip`. Both feeds are refreshed by `data:update` and the weekly workflow. Gold Runner’s [developer page](https://goldrunner.com/developer-resources/) documents its separate feed; its [published ZIP](https://d34tiw64n5z4oh.cloudfront.net/wp-content/uploads/GRGTFS.zip) is imported with namespaced identifiers to avoid collisions. The importer records each source SHA-256, timestamp, validity, omissions, and recovery counts. It audits every source train and both directions of every route, then writes the new snapshot atomically after validation. Missing direction coverage fails the update rather than silently removing a direction. Keep the downloaded ZIP if you need to reproduce a historical snapshot exactly.
 
 ## Put it at electricrelaxation.com/amtrak-map
 
@@ -86,11 +86,13 @@ All JavaScript, CSS, and map data for this deployment live under `/amtrak-map/`,
 
 [Cloudflare path-based static assets](https://developers.cloudflare.com/workers/static-assets/routing/advanced/serving-a-subdirectory/) · [Cloudflare static asset pricing and limits](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
 
-## Optional automatic daily updates
+## Weekly schedule updates
 
-The included `.github/workflows/refresh-and-deploy.yml` runs daily and can also run manually after you put the **contents of this `web` folder at the root of your own GitHub repository**. It refreshes GTFS, runs checks, builds the mounted site, and keeps a downloadable artifact. Deployment activates when you add the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Use a token scoped to this Cloudflare account and domain with Workers Scripts Edit and Workers Routes Edit; add Zone Read if required for zone discovery. Do not put tokens in source files. Without secrets it only builds the artifact. GitHub runner allowances depend on your account and repository type.
+The included `.github/workflows/refresh-and-deploy.yml` runs on Mondays and can also run manually after you put the **contents of this `web` folder at the root of your own GitHub repository**. It refreshes GTFS, runs checks, builds the mounted site, and keeps a downloadable artifact. Deployment activates when you add the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Use a token scoped to this Cloudflare account and domain with Workers Scripts Edit and Workers Routes Edit; add Zone Read if required for zone discovery. Do not put tokens in source files. Without secrets it only builds the artifact. GitHub runner allowances depend on your account and repository type.
 
-This workflow is prepared, not active in the private Sites source repository. The Sites preview is a snapshot and does not update automatically.
+This workflow is prepared, not active in the private Sites source repository. The hosted map has its own weekly refresh task. Run the importer from the latest published source so each refresh carries its history forward. Run the tests and type check, commit the validated data with a descriptive message, and publish the static build to the same Site. On failure, keep the previous publication and report the error.
+
+The importer keeps dated editions for the preceding 90 days and all future service in the newest feed. Historical dates load their edition on demand. Between September and December 2026 the retained source is the September edition. These are published timetables, not records of actual train movements.
 
 ## Validation and prototype limits
 

@@ -214,6 +214,61 @@ def compile_feed(raw, source, prefix='', agency_id='51'):
     return {'meta': meta, 'routes': route_list, 'stops': {s['id']: s for s in stops.values() if s['id'] in used}, 'trips': result, 'shapes': {prefix+k: v for k, v in shapes.items() if prefix+k in used_shapes}, 'calendars': calendars, 'exceptions': dict(exceptions)}
 
 
+def add_service_ranges(data):
+    # Only calendars referenced by rail trips count (the feeds include buses).
+    for feed in data['meta']['feeds']:
+        services = {t['service'] for t in data['trips'] if t['feed'] == feed['id']}
+        dates = []
+        for service in services:
+            calendar = data['calendars'].get(service)
+            if calendar and any(calendar['days']):
+                dates.extend([calendar['start'], calendar['end']])
+            dates.extend(day for day, kind in data['exceptions'].get(service, {}).items() if kind == 1)
+        if not dates:
+            raise ValueError(f"No rail service calendar for {feed['name']}")
+        feed['serviceFrom'], feed['serviceThrough'] = min(dates), max(dates)
+
+
+def save_snapshot(out, data):
+    meta = data['meta']
+    today = datetime.date.fromisoformat(meta['generated'][:10])
+    cutoff = (today - datetime.timedelta(days=90)).isoformat()
+    add_service_ranges(data)
+    previous = json.loads(out.read_text()) if out.exists() else None
+    history = []
+    # The main Amtrak edition sets the weekly handoff. A late refresh can use
+    # its published week, but cannot overwrite earlier weeks retroactively.
+    effective = min(today, datetime.datetime.strptime(meta['feeds'][0]['validFrom'], '%Y%m%d').date()).isoformat()
+    if previous:
+        old = previous['meta']
+        previous_start = old.get('effectiveFrom', old['generated'][:10])
+        history = old.pop('history', [])
+        if [f['sha256'] for f in old['feeds']] == [f['sha256'] for f in meta['feeds']]:
+            effective = previous_start
+        else:
+            if meta['feeds'][0]['validFrom'] < old['feeds'][0]['validFrom']:
+                raise ValueError('Amtrak returned an older edition; keeping the existing schedule')
+            if meta['feeds'][0]['sha256'] == old['feeds'][0]['sha256']:
+                effective = today.isoformat()
+            effective = max(effective, previous_start)
+            start = max(cutoff, previous_start)
+            if start < effective:
+                add_service_ranges(previous)
+                payload = json.dumps(previous, separators=(',', ':')).encode()
+                name = 'history-' + hashlib.sha256(payload).hexdigest()[:20] + '.json'
+                (out.parent / name).write_bytes(payload)
+                history.append({'start': start, 'endExclusive': effective, 'file': name})
+    meta['effectiveFrom'] = effective
+    meta['history'] = [dict(entry, start=max(entry['start'], cutoff)) for entry in history if entry['endExclusive'] > cutoff]
+    temp = out.with_suffix('.tmp')
+    temp.write_text(json.dumps(data, separators=(',', ':')))
+    temp.replace(out)
+    keep = {entry['file'] for entry in meta['history']}
+    for archive in out.parent.glob('history-*.json'):
+        if archive.name not in keep:
+            archive.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--zip')
@@ -251,9 +306,7 @@ def main():
     data['stops'] = json.loads(regions.stdout)
     data['meta']['coverage'] = coverage
     out = ROOT/'public/data/amtrak.json'
-    temp = out.with_suffix('.tmp')
-    temp.write_text(json.dumps(data, separators=(',', ':')))
-    temp.replace(out)
+    save_snapshot(out, data)
     print(f'{len(data["routes"])} routes, {len(data["trips"])} trips, {len(data["stops"])} stations; {data["meta"]["reversedTrips"]} reversed, {data["meta"]["recoveredTrips"]} reconstructed, {len(data["meta"]["omittedTrips"])} omitted')
     print(json.dumps(coverage, indent=2))
 

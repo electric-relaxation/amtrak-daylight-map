@@ -35,6 +35,8 @@ export type Data = {
       version: string;
       validFrom: string;
       validTo: string;
+      serviceFrom: string;
+      serviceThrough: string;
       timezone: string;
     }[];
     source: string;
@@ -43,6 +45,8 @@ export type Data = {
     validTo: string;
     timezone: string;
     generated: string;
+    effectiveFrom?: string;
+    history?: { start: string; endExclusive: string; file: string }[];
     omittedTrips: {
       trip: string;
       route: string;
@@ -67,6 +71,24 @@ export type Data = {
 export function iso(d: Date) {
   return d.toISOString().slice(0, 10);
 }
+export function historyStart(today = new Date()) {
+  const cutoff = new Date(today);
+  cutoff.setUTCDate(cutoff.getUTCDate() - 90);
+  return iso(cutoff);
+}
+
+export function archiveForDate(data: Data, date: string, cutoff: string) {
+  if (date < cutoff) return undefined;
+  return data.meta.history?.find((entry) => date >= entry.start && date < entry.endExclusive)?.file;
+}
+
+export function coversDate(data: Data, trip: Trip, date: string, cutoff: string) {
+  const key = date.replaceAll('-', '');
+  const feed = data.meta.feeds.find((f) => f.id === trip.feed);
+  return date >= cutoff && date >= (data.meta.effectiveFrom ?? data.meta.generated.slice(0, 10))
+    && !!feed && key >= feed.serviceFrom && key <= feed.serviceThrough;
+}
+
 export function active(data: Data, t: Trip, date: string) {
   const key = date.replaceAll('-', '');
   const ex = data.exceptions[t.service]?.[key];

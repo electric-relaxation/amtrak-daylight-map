@@ -2,9 +2,9 @@ name: Refresh Amtrak schedules and deploy
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '17 16 * * 1'
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: amtrak-deploy
   cancel-in-progress: false
@@ -24,6 +24,15 @@ jobs:
       - run: npm run data:update
       - run: npm test && npm run typecheck
       - run: npm run build:cloudflare
+      - name: Save validated schedule history for the next refresh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- public/data
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh Amtrak and Gold Runner timetables"
+            git push
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: amtrak-site-and-data
