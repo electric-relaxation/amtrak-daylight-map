@@ -445,7 +445,8 @@ h1 {
   flex-direction: column;
   gap: 6px;
 }
-.date-title input {
+.date-title .calendar-trigger {
+  text-align: left;
   border: 0;
   padding: 0;
   background: transparent;
@@ -790,7 +791,7 @@ h1 {
     min-width: 0;
     flex: 1;
   }
-  .date-title input {
+  .date-title .calendar-trigger {
     font-size: 17px;
     width: 100%;
     max-width: 190px;
@@ -836,4 +837,18 @@ h1 {
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
+
+.departure-calendar {
+  width: max-content;
+  max-width: min(var(--available-width), calc(100vw - 16px));
+  max-height: min(var(--available-height), calc(100dvh - 16px));
+  overflow: auto;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+.departure-calendar [aria-selected='true'] button {
+  background: var(--primary);
+  color: var(--background);
 }

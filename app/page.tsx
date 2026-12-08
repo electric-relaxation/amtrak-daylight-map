@@ -14,6 +14,12 @@ import {
   Info,
 } from 'lucide-react';
 import { registerMapTools } from '@/lib/webmcp';
+import { Calendar } from '@/components/ui/calendar';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
 import {
   Select,
@@ -88,6 +94,8 @@ export default function Home() {
     [picks, setPicks] = useState<Record<string, string>>({}),
     [stop, setStop] = useState(''),
     [about, setAbout] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
   const hoverPopup = useRef<HTMLDivElement>(null);
   const sampleCache = useRef(new Map<string, DrawTrip>());
@@ -836,17 +844,50 @@ export default function Home() {
       <footer className="datebar" data-expanded={dateExpanded}>
         <div className="date-title">
           <span className="eyebrow">DEPARTURE DATE</span>
-          <input
-            aria-label="Departure date"
-            type="date"
-            min="2000-01-01"
-            max="2100-12-31"
-            value={date}
-            onChange={(e) => {
-              if (e.target.value && e.target.validity.valid)
-                setDate(e.target.value);
-            }}
-          />
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger
+              className="calendar-trigger"
+              aria-label={`Departure date, ${date}`}
+            >
+              {calendarDate.toLocaleDateString('en-US')}
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="start"
+              sideOffset={8}
+              className="departure-calendar"
+              aria-label="Choose departure date"
+            >
+              <Calendar
+                mode="single"
+                autoFocus
+                captionLayout="dropdown"
+                defaultMonth={calendarDate}
+                selected={calendarDate}
+                startMonth={new Date(2000, 0, 1)}
+                endMonth={new Date(2100, 11, 1)}
+                disabled={{
+                  before: new Date(2000, 0, 1),
+                  after: new Date(2100, 11, 31),
+                }}
+                onSelect={(day) => {
+                  if (!day) return;
+                  setDate(
+                    iso(
+                      new Date(
+                        Date.UTC(
+                          day.getFullYear(),
+                          day.getMonth(),
+                          day.getDate(),
+                        ),
+                      ),
+                    ),
+                  );
+                  setCalendarOpen(false);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         </div>
         <button
           className="mobile-date-toggle"
