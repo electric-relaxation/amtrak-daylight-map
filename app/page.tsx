@@ -401,16 +401,17 @@ export default function Home() {
         .map((d, i) => i)
         .sort(
           (a, b) =>
-            Number(drawn[a].trip.route === selected) -
-            Number(drawn[b].trip.route === selected),
+            Number(drawn[a].trip.id === trip?.id) -
+            Number(drawn[b].trip.id === trip?.id),
         );
       c.lineCap = 'round';
       c.lineJoin = 'round';
       for (const idx of order) {
-        const { trip, points } = drawn[idx];
-        const muted = !!selected && trip.route !== selected;
+        const { points } = drawn[idx];
+        const focused = drawn[idx].trip.id === trip?.id;
+        const muted = !!selected && !focused;
         c.globalAlpha = 1;
-        c.lineWidth = (trip.route === selected ? 3.8 : 2.5) / view.k;
+        c.lineWidth = (focused ? 3.8 : 2.5) / view.k;
         if (muted) {
           // Opaque, uniform gray keeps overlaps and daylight changes equally quiet.
           c.strokeStyle = dark ? '#53616c' : '#98a1a6';
@@ -437,11 +438,7 @@ export default function Home() {
         }
       }
       c.globalAlpha = 1;
-      const selStops = new Set(
-        shown
-          .filter((t) => t.route === selected)
-          .flatMap((t) => t.stops.map((s) => s[0])),
-      );
+      const selStops = new Set(trip?.stops.map(([id]) => id));
       for (const id of stationIds) {
         const s = data.stops[id],
           p = project([s.lon, s.lat])!;
@@ -487,7 +484,6 @@ export default function Home() {
     trip,
     stationIds,
     stop,
-    shown,
   ]);
   const year = Number(date.slice(0, 4)),
     day = Math.round(
@@ -651,8 +647,8 @@ export default function Home() {
                 <>
                   {route.name === 'Empire Builder' && (
                     <p className="notice">
-                      Seattle and Portland trains are both shown. Choose a train
-                      below to inspect its stops.
+                      Choose a Seattle or Portland train to highlight its branch
+                      and see its stops.
                     </p>
                   )}
                   <Choice
