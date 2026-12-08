@@ -1059,66 +1059,42 @@ export default function Home() {
           >
             <X size={18} />
           </button>
-          <h2>Light along the journey</h2>
+          <h2>Amtrak Daylight Map</h2>
           <p>
-            Color shows the sun’s elevation when a scheduled train passes each
-            point. Yellow is daylight, pink is twilight, and blue is night.
-            Times between stations are estimated by distance along the actual
-            rail path.
+            See where each Amtrak train travels in daylight, twilight, and darkness.
+            Select a route to view its stations and schedule.
           </p>
-          <p>
-            Empire Builder and Lake Shore Limited each show both branches. Other
-            routes show one train in its primary east–west or north–south
-            direction. Select a route to change trains. Shared tracks can carry
-            different daylight colors; focus a route to bring its train to the
-            front.
-          </p>
-          <p>
-            Season buttons use approximate Northern Hemisphere equinox and
-            solstice dates. A seasonal preview reuses a published timetable when
-            service on the chosen date is unavailable or outside the feed’s
-            stated validity.
-          </p>
-          <p>
-            {data?.meta.omittedTrips.length} timetable entries without complete
-            matching geometry are omitted. Some missing paths reuse published
-            Amtrak track segments between the same stations.
-          </p>
-          <p>
-            Feeds:{' '}
-            {data?.meta.feeds.map((f) => `${f.name} ${f.version}`).join(' · ')}.
-            This is a planning visualization, not live tracking. Delays,
-            terrain, weather, and tunnels are not modeled.
-          </p>
-          <p>
-            <a
-              href="https://content.amtrak.com/content/gtfs/GTFS.zip"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Amtrak schedule data
-            </a>{' '}
-            ·{' '}
-            <a
-              href="https://goldrunner.com/developer-resources/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Gold Runner data
-            </a>{' '}
-            ·{' '}
-            <a
-              href="https://github.com/topojson/us-atlas"
-              target="_blank"
-              rel="noreferrer"
-            >
-              US Census boundaries
-            </a>{' '}
-            ·{' '}
-            <a href="https://www.amtrak.com" target="_blank" rel="noreferrer">
-              Check your train
-            </a>
-          </p>
+          <p className="mobile-view-note">This map is best viewed on a desktop.</p>
+          <h3>Controls</h3>
+          <dl className="map-controls-guide">
+            <dt>Pan</dt><dd>Drag the map.</dd>
+            <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
+            <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, choose a route from the popup.</dd>
+            <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
+          </dl>
+          <h3>Sources</h3>
+          <ul>
+            <li><a href="https://mobilitydatabase.org/feeds/gtfs/mdb-11" target="_blank" rel="noreferrer">Amtrak schedules and track data</a></li>
+            <li><a href="https://goldrunner.com/developer-resources/" target="_blank" rel="noreferrer">Gold Runner schedules and track data</a></li>
+            <li><a href="https://github.com/topojson/us-atlas" target="_blank" rel="noreferrer">US Atlas state boundaries</a></li>
+            <li><a href="https://github.com/mourner/suncalc" target="_blank" rel="noreferrer">SunCalc daylight calculations</a></li>
+          </ul>
+          {data && (
+            <p>Schedule data last updated{' '}
+              <time dateTime={data.meta.generated.slice(0, 10)}>
+                {new Date(data.meta.generated.slice(0, 10)).toLocaleDateString('en-US', {
+                  dateStyle: 'long', timeZone: 'UTC',
+                })}
+              </time>.
+            </p>
+          )}
+          <h3>Other resources</h3>
+          <ul>
+            <li><a href="https://asm.transitdocs.com" target="_blank" rel="noreferrer">Real-time train locations</a></li>
+            <li><a href="https://railforless.us" target="_blank" rel="noreferrer">Find Amtrak fares with RailForLess</a></li>
+            <li><a href="https://www.amtrak.com/content/dam/projects/dotcom/english/public/documents/Maps/Amtrak-System-Map-020923.pdf" target="_blank" rel="noreferrer">Amtrak system map (PDF)</a></li>
+            <li><a href="https://amtrakexplorer.com" target="_blank" rel="noreferrer">Interactive Amtrak system map</a></li>
+          </ul>
         </div>
       )}
     </main>

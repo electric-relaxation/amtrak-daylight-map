@@ -659,7 +659,35 @@ h1 {
 .about-panel h2 {
   font-size: 22px;
 }
-.about-panel p {
+.about-panel h3 {
+  margin: 18px 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.about-panel ul {
+  list-style: disc;
+  padding-inline-start: 20px;
+}
+.about-panel a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.map-controls-guide {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+}
+.map-controls-guide dt {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.mobile-view-note {
+  display: none;
+}
+.about-panel p,
+.about-panel ul,
+.map-controls-guide {
   font-size: 14px;
   line-height: 1.7;
   color: var(--muted-foreground);
@@ -878,6 +906,9 @@ h1 {
   }
   .map-tooltip {
     font-size: 13px;
+  }
+  .mobile-view-note {
+    display: block;
   }
   .about-panel {
     position: fixed;
