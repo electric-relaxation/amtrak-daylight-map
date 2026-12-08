@@ -630,6 +630,13 @@ h1 {
   background: var(--border);
 }
 .stop-row.selected {
+  isolation: isolate;
+}
+.stop-row.selected::after {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+  z-index: -1;
   background: var(--muted);
 }
 .about-panel {
