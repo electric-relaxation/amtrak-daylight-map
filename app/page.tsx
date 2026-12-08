@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { geoAlbers } from 'd3-geo';
 import { MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
@@ -286,6 +286,34 @@ export default function Home() {
       ),
     [date, data, trip?.timezone],
   );
+  const itinerary = useMemo(() => {
+    if (!trip || !data) return [];
+    return trip.stops.map(([id, arrival, departure], index) => {
+      const station = data.stops[id];
+      const seconds = index === 0 ? departure : arrival;
+      const instant = new Date(epoch + seconds * 1000);
+      const localDay = instant.toLocaleDateString('en-US', {
+        timeZone: station.tz,
+        month: 'long',
+        day: 'numeric',
+      });
+      return {
+        station,
+        localDay,
+        instant,
+        altitude: altitude(epoch, seconds, station.lon, station.lat),
+        time: instant
+          .toLocaleTimeString('en-US', {
+            timeZone: station.tz,
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+          .replace(/\s/g, '')
+          .toLowerCase(),
+        fullTime: clockTime(epoch, seconds, station.tz),
+      };
+    });
+  }, [trip, data, epoch]);
   const drawn = useMemo<DrawTrip[]>(
     () =>
       !data
@@ -627,11 +655,6 @@ export default function Home() {
                       below to inspect its stops.
                     </p>
                   )}
-                  <label>
-                    {route.name === 'Empire Builder'
-                      ? 'Inspect branch train'
-                      : 'Scheduled train'}
-                  </label>
                   <Choice
                     label="Train departure"
                     value={trip.id}
@@ -679,38 +702,35 @@ export default function Home() {
                     </p>
                   )}
                   <div className="stop-list">
-                    {trip.stops.map((s, i) => {
-                      const station = data!.stops[s[0]],
-                        a = altitude(epoch, s[1], station.lon, station.lat);
+                    {itinerary.map((row, i) => {
+                      const { station, localDay } = row;
+                      const detail = `${stationLabel(station)}, ${localDay}, ${row.fullTime}, ${lightName(row.altitude)}`;
                       return (
-                        <button
-                          className={
-                            'stop-row ' + (stop === s[0] ? 'selected' : '')
-                          }
-                          key={s[0] + i}
-                          onClick={() => setStop(s[0])}
-                        >
-                          <span
-                            className="stop-dot"
-                            style={{ background: lightColor(a, dark) }}
-                          />
-                          <span>
-                            <strong>{stationLabel(station)}</strong>
-                            <small>
-                              {clockTime(
-                                epoch,
-                                i === 0 ? s[2] : s[1],
-                                station.tz,
-                              )}{' '}
-                              · {lightName(a)} ·{' '}
-                              {new Intl.DateTimeFormat('en-US', {
-                                timeZone: station.tz,
-                                month: 'short',
-                                day: 'numeric',
-                              }).format(new Date(epoch + s[1] * 1000))}
-                            </small>
-                          </span>
-                        </button>
+                        <Fragment key={station.id + i}>
+                          {i > 0 && itinerary[i - 1].localDay !== localDay && (
+                            <div className="stop-date">{localDay}</div>
+                          )}
+                          <button
+                            className={
+                              'stop-row ' +
+                              (stop === station.id ? 'selected' : '')
+                            }
+                            aria-label={detail}
+                            title={detail}
+                            onClick={() => setStop(station.id)}
+                          >
+                            <span
+                              className="stop-dot"
+                              style={{
+                                background: lightColor(row.altitude, dark),
+                              }}
+                            />
+                            <strong>{endpointLabel(station)}</strong>
+                            <time dateTime={row.instant.toISOString()}>
+                              {row.time}
+                            </time>
+                          </button>
+                        </Fragment>
                       );
                     })}
                   </div>
