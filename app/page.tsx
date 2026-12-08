@@ -555,9 +555,7 @@ export default function Home() {
           )}
           {!route ? (
             <div className="route-list" id="route-content" tabIndex={-1}>
-              <div className="list-heading">
-                ROUTES <span>{new Set(shown.map((t) => t.route)).size}</span>
-              </div>
+              <div className="list-heading">ROUTES</div>
               {data?.routes.map((r) => (
                 <button
                   key={r.id}
