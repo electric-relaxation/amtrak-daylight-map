@@ -126,6 +126,38 @@ function Choice({
     </Select>
   );
 }
+const coverageDates = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function ScheduleCoverage({ data, cutoff }: { data: Data; cutoff: string }) {
+  const effective = data.meta.effectiveFrom ?? data.meta.generated.slice(0, 10);
+  const formatRange = (start: string, end: string) =>
+    coverageDates.formatRange(new Date(start), new Date(end));
+  const history = data.meta.history?.filter((entry) => entry.endExclusive > cutoff);
+  const first = history?.[0];
+  const last = history?.at(-1);
+  return (
+    <>
+      <h4>Schedule coverage</h4>
+      <ul>
+        {first && last && (
+          <li>Archived schedules · {formatRange(
+            first.start < cutoff ? cutoff : first.start,
+            new Date(Date.parse(last.endExclusive) - 86400000).toISOString().slice(0, 10),
+          )}</li>
+        )}
+        {data.meta.feeds.map((feed) => {
+          const isoDate = (day: string) => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
+          const start = [effective, cutoff, isoDate(feed.serviceFrom)].sort().at(-1)!;
+          const end = isoDate(feed.serviceThrough);
+          return start <= end && <li key={feed.id}>{feed.name} · {formatRange(start, end)}</li>;
+        })}
+      </ul>
+    </>
+  );
+}
+
 export default function Home() {
   const [latest, setLatest] = useState<Data | null>(null),
     [states, setStates] = useState<{ name: string; path: string }[]>([]),
@@ -1105,6 +1137,7 @@ export default function Home() {
             <li><a href="https://github.com/topojson/us-atlas" target="_blank" rel="noreferrer">US Atlas state boundaries</a></li>
             <li><a href="https://github.com/mourner/suncalc" target="_blank" rel="noreferrer">SunCalc daylight calculations</a></li>
           </ul>
+          {latest && <ScheduleCoverage data={latest} cutoff={cutoff} />}
           {latest && (
             <p>Schedule data last updated{' '}
               <time dateTime={latest.meta.generated.slice(0, 10)}>
