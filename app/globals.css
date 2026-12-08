@@ -431,14 +431,16 @@ h1 {
   grid-row: 2;
   border-top: 1px solid var(--border);
   padding: 24px 30px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(125px, 150px) minmax(0, 1fr);
   align-items: center;
-  gap: 40px;
+  gap: 8px 18px;
   flex-shrink: 0;
   min-height: 126px;
 }
 .date-title {
-  min-width: 230px;
+  grid-row: span 2;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -449,7 +451,7 @@ h1 {
   background: transparent;
   color: var(--foreground);
   font-size: 19px;
-  width: 210px;
+  width: 100%;
   line-height: 1.4;
 }
 .date-status {
@@ -489,19 +491,26 @@ h1 {
   font-size: 12px;
   color: var(--muted-foreground);
 }
+.date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.date-steps,
 .seasons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 7px;
 }
-.seasons button {
+.date-actions button {
   border: 1px solid var(--border);
   border-radius: 5px;
   background: transparent;
   padding: 8px 14px;
   font-size: 14px;
 }
-.seasons button:hover,
+.date-actions button:enabled:hover,
 .seasons button.active {
   border-color: var(--primary);
   color: var(--primary);
@@ -616,12 +625,7 @@ h1 {
     order: 3;
     flex-basis: 100%;
   }
-  .datebar .seasons {
-    margin-left: auto;
-  }
-  .date-title {
-    min-width: 220px;
-  }
+
   .map-heading {
     padding: 22px;
   }
@@ -749,7 +753,7 @@ h1 {
     transform: rotate(90deg);
   }
   .datebar[data-expanded='false'] .year-slider,
-  .datebar[data-expanded='false'] .seasons,
+  .datebar[data-expanded='false'] .date-actions,
   .datebar[data-expanded='false'] .date-status-full {
     display: none;
   }
@@ -760,6 +764,7 @@ h1 {
     padding: 11px;
   }
   .datebar {
+    display: flex;
     position: sticky;
     bottom: 0;
     z-index: 5;
@@ -786,14 +791,14 @@ h1 {
     display: block;
     font-size: 12px;
   }
-  .seasons {
-    display: flex;
-    flex-wrap: wrap;
+  .date-actions {
     flex-basis: 100%;
-    max-width: none;
+  }
+  .seasons,
+  .date-steps {
     gap: 5px;
   }
-  .seasons button {
+  .date-actions button {
     padding: 6px 9px;
     font-size: 12px;
   }

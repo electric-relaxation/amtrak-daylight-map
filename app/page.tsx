@@ -418,15 +418,6 @@ export default function Home() {
       (Date.parse(date + 'T12:00:00Z') - Date.UTC(year, 0, 1, 12)) / 86400000,
     ),
     days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
-  const preview =
-    !!data &&
-    data.meta.feeds
-      .filter((f) => !route || f.id === route.feed)
-      .some(
-        (f) =>
-          date.replaceAll('-', '') < f.validFrom ||
-          date.replaceAll('-', '') > f.validTo,
-      );
   function choose(id: string) {
     setSelected(id);
     setStop('');
@@ -510,7 +501,6 @@ export default function Home() {
         <aside className="route-panel">
           <div className="panel-top">
             <h1>Amtrak Daylight Map</h1>
-            <p>See your journey in daylight.</p>
           </div>
           <div className="directions">
             <div className="direction-label">Travel direction</div>
@@ -842,10 +832,6 @@ export default function Home() {
                 <i className="daylight" /> Daylight
               </span>
             </div>
-            <span className="map-hint">
-              Drag to pan · Scroll, double-click or pinch to zoom · Esc to clear
-              focus
-            </span>
           </div>
         </section>
       </div>
@@ -863,26 +849,52 @@ export default function Home() {
                 setDate(e.target.value);
             }}
           />
-          <span className="date-status">
-            <span className="date-status-full">
-              {preview
-                ? 'Seasonal preview · timetable may change'
-                : 'Within feed validity'}
-            </span>
-            <span className="date-status-brief">
-              {preview ? 'Seasonal preview' : 'Within feed validity'}
-            </span>
-          </span>
         </div>
         <button
           className="mobile-date-toggle"
           aria-expanded={dateExpanded}
-          aria-controls="date-slider date-seasons"
+          aria-controls="date-slider date-actions"
           onClick={() => setDateExpanded((expanded) => !expanded)}
         >
           {dateExpanded ? 'Less' : 'Date options'}
           <ChevronRight size={16} aria-hidden="true" />
         </button>
+        <div className="date-actions" id="date-actions">
+          <div className="seasons">
+            {[
+              ['Spring', '03-20'],
+              ['Summer', '06-21'],
+              ['Fall', '09-22'],
+              ['Winter', '12-21'],
+            ].map(([name, d]) => (
+              <button
+                key={name}
+                className={date.endsWith(d) ? 'active' : ''}
+                onClick={() => setDate(`${year}-${d}`)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="date-steps">
+            {[-1, 1, -7, 7].map((offset) => {
+              const target = iso(
+                new Date(Date.parse(date + 'T12:00:00Z') + offset * 86400000),
+              );
+              const unit = Math.abs(offset) === 7 ? 'week' : 'day';
+              return (
+                <button
+                  key={offset}
+                  aria-label={`Go ${offset < 0 ? 'back' : 'forward'} one ${unit}`}
+                  disabled={target < '2000-01-01' || target > '2100-12-31'}
+                  onClick={() => setDate(target)}
+                >
+                  {offset < 0 ? '-' : '+'}1{unit === 'week' ? 'w' : 'd'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="year-slider" id="date-slider">
           <Slider
             // Percentage positioning also works when the mobile panel starts hidden.
@@ -914,22 +926,6 @@ export default function Home() {
                 <span key={m}>{m}</span>
               ))}
           </div>
-        </div>
-        <div className="seasons" id="date-seasons">
-          {[
-            ['Spring', '03-20'],
-            ['Summer', '06-21'],
-            ['Fall', '09-22'],
-            ['Winter', '12-21'],
-          ].map(([name, d]) => (
-            <button
-              key={name}
-              className={date.endsWith(d) ? 'active' : ''}
-              onClick={() => setDate(`${year}-${d}`)}
-            >
-              {name}
-            </button>
-          ))}
         </div>
       </footer>
       {about && (
