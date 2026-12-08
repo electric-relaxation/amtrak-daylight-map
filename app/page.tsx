@@ -48,6 +48,38 @@ import {
 const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; sec: number };
 type DrawTrip = { trip: Trip; points: Sample[] };
+const shortEndpoints: Record<string, string> = {
+  NYP: 'Penn Station',
+  GRR: 'Grand Rapids',
+  NOL: 'New Orleans',
+  LOR: 'Lorton',
+  SFA: 'Sanford',
+  RVR: 'Richmond Staples Mill',
+  MTR: 'Montreal Central',
+};
+function endpointLabel(stop: Data['stops'][string]) {
+  return shortEndpoints[stop.id]
+    ? `${shortEndpoints[stop.id]}, ${stop.state}`
+    : stationLabel(stop);
+}
+type TrainOption = {
+  value: string;
+  label: string;
+  heading: string;
+  from: string;
+  to: string;
+};
+function TrainSummary({ option }: { option: TrainOption }) {
+  return (
+    <span className="train-summary">
+      <strong>{option.heading}</strong>
+      <span className="endpoint-label">from</span>
+      <span>{option.from}</span>
+      <span className="endpoint-label">to</span>
+      <span>{option.to}</span>
+    </span>
+  );
+}
 function Choice({
   label,
   value,
@@ -56,7 +88,7 @@ function Choice({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: TrainOption[];
   onChange: (v: string) => void;
 }) {
   return (
@@ -65,8 +97,16 @@ function Choice({
       onValueChange={(v) => v && onChange(v)}
       items={options}
     >
-      <SelectTrigger aria-label={label} className="choice">
-        <SelectValue />
+      <SelectTrigger
+        aria-label={`${label}: ${options.find((o) => o.value === value)?.label ?? value}`}
+        className="choice"
+      >
+        <SelectValue>
+          {(id) => {
+            const option = options.find((o) => o.value === id);
+            return option && <TrainSummary option={option} />;
+          }}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent
         className="train-options"
@@ -74,8 +114,8 @@ function Choice({
         alignItemWithTrigger={false}
       >
         {options.map((o) => (
-          <SelectItem key={o.value} value={o.value}>
-            {o.label}
+          <SelectItem key={o.value} value={o.value} label={o.label}>
+            <TrainSummary option={o} />
           </SelectItem>
         ))}
       </SelectContent>
@@ -613,10 +653,20 @@ export default function Home() {
                             numeric: true,
                           }),
                       )
-                      .map((t) => ({
-                        value: t.id,
-                        label: `${t.number} · ${stationLabel(data!.stops[t.stops[0][0]])} → ${t.headsign} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], data!.stops[t.stops[0][0]].tz)}`,
-                      }))}
+                      .map((t) => {
+                        const origin = data!.stops[t.stops[0][0]];
+                        const destination = data!.stops[t.stops.at(-1)![0]];
+                        const heading = `${t.number} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], origin.tz)}`;
+                        const from = endpointLabel(origin);
+                        const to = endpointLabel(destination);
+                        return {
+                          value: t.id,
+                          heading,
+                          from,
+                          to,
+                          label: `${heading} from ${from} to ${to}`,
+                        };
+                      })}
                   />
                   <div className="trip-summary">
                     <span>TRAIN {trip.number}</span>
