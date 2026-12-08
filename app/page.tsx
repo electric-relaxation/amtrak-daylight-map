@@ -46,7 +46,7 @@ import {
   active,
 } from '@/lib/daylight';
 const project = geoAlbers().scale(1100).translate([500, 320]);
-type Sample = { x: number; y: number; lon: number; lat: number; sec: number };
+type Sample = { x: number; y: number; lon: number; lat: number; km: number; sec: number };
 type DrawTrip = { trip: Trip; points: Sample[] };
 const shortEndpoints: Record<string, string> = {
   NYP: 'Penn Station',
@@ -144,6 +144,7 @@ export default function Home() {
       x: number;
       y: number;
       routes: string[];
+      branchTrain?: Trip;
       station?: string;
     } | null>(null);
   const live = useRef({ date, ew, ns, selected, data });
@@ -277,6 +278,7 @@ export default function Home() {
   const trip =
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
+  const empireBuilderId = data?.routes.find((r) => r.name === 'Empire Builder')?.id;
   const route = data?.routes.find((r) => r.id === selected);
   const epoch = useMemo(
     () =>
@@ -337,7 +339,7 @@ export default function Home() {
                 const lon = a[0] + (b[0] - a[0]) * f,
                   lat = a[1] + (b[1] - a[1]) * f;
                 const [x, y] = project([lon, lat])!;
-                points.push({ x, y, lon, lat, sec: timeAt(trip, km) });
+                points.push({ x, y, lon, lat, km, sec: timeAt(trip, km) });
               }
             }
             const last = data.stops[trip.stops.at(-1)![0]],
@@ -347,6 +349,7 @@ export default function Home() {
               y: xy[1],
               lon: last.lon,
               lat: last.lat,
+              km: end,
               sec: trip.stops.at(-1)![1],
             });
             const entry = { trip, points };
@@ -490,7 +493,10 @@ export default function Home() {
       (Date.parse(date + 'T12:00:00Z') - Date.UTC(year, 0, 1, 12)) / 86400000,
     ),
     days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
-  function choose(id: string) {
+  function choose(id: string, branchTrain?: Trip) {
+    if (branchTrain && branchTrain.route === id) {
+      setPicks((previous) => ({ ...previous, [id]: tripKey(branchTrain) }));
+    }
     setSelected(id);
     setStop('');
     setHover(null);
@@ -530,17 +536,24 @@ export default function Home() {
           view.y) /
         view.k;
     const radius = 10 / (scale * view.k);
-    const near = [
-      ...new Set(
-        drawn
-          .filter((d) =>
-            d.points.some(
-              (p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius,
-            ),
-          )
-          .map((d) => d.trip.route),
-      ),
-    ];
+    const nearby = drawn.filter((d) =>
+      d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
+    );
+    const near = [...new Set(nearby.map((d) => d.trip.route))];
+    const builder = nearby.filter((d) => d.trip.route === empireBuilderId);
+    let branchTrain: Trip | undefined;
+    if (builder.length === 1) {
+      const { trip, points } = builder[0];
+      const junction = trip.stops.find(([id]) => id === 'SPK');
+      if (junction) {
+        const distance = (p: Sample) => (p.x - x) ** 2 + (p.y - y) ** 2;
+        const closest = points.reduce((a, b) => distance(a) < distance(b) ? a : b);
+        const onBranch = trip.direction === 'west'
+          ? closest.km > junction[3]
+          : closest.km < junction[3];
+        if (onBranch) branchTrain = trip;
+      }
+    }
     const station = stationIds.find((id) => {
       const s = data.stops[id],
         p = project([s.lon, s.lat])!;
@@ -552,6 +565,7 @@ export default function Home() {
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
             routes: near,
+            branchTrain,
             station,
           }
         : null;
@@ -560,6 +574,7 @@ export default function Home() {
       previous &&
       found &&
       previous.station === found.station &&
+      previous.branchTrain === found.branchTrain &&
       previous.routes.length === found.routes.length &&
       previous.routes.every((id) => found.routes.includes(id))
         ? previous
@@ -832,7 +847,7 @@ export default function Home() {
                 if (gestures.current.up(e.pointerId, viewRef.current)) {
                   const h = hit(e);
                   if (h === null) choose('');
-                  if (h?.routes.length === 1) choose(h.routes[0]);
+                  if (h?.routes.length === 1) choose(h.routes[0], h.branchTrain);
                   if (h?.station) setStop(h.station);
                 }
               }}
@@ -864,7 +879,7 @@ export default function Home() {
                   <strong>{stationLabel(data!.stops[hover.station])}</strong>
                 )}
                 {hover.routes.map((id) => (
-                  <button key={id} onClick={() => choose(id)}>
+                  <button key={id} onClick={() => choose(id, hover.branchTrain)}>
                     {data!.routes.find((r) => r.id === id)?.name}
                     <ArrowUpRight size={13} />
                   </button>
