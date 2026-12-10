@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { geoAlbers } from 'd3-geo';
 import { MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
@@ -306,8 +307,7 @@ export default function Home() {
       .then(([d, s]) => {
         setLatest(d as Data);
         setStates(s as { name: string; path: string }[]);
-        const today = iso(new Date());
-        setDate(today);
+        setDate(format(new Date(), 'yyyy-MM-dd'));
       })
       .catch(() =>
         setError(
@@ -1041,6 +1041,9 @@ export default function Home() {
         </button>
         <div className="date-actions" id="date-actions">
           <div className="seasons">
+            <button onClick={() => setDate(format(new Date(), 'yyyy-MM-dd'))}>
+              Today
+            </button>
             {[
               ['Spring', '03-20'],
               ['Summer', '06-21'],

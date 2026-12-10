@@ -524,6 +524,9 @@ h1 {
   display: flex;
   gap: 7px;
 }
+.seasons {
+  flex-wrap: wrap;
+}
 .date-actions button {
   border: 1px solid var(--border);
   border-radius: 5px;
