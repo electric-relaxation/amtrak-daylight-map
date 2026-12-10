@@ -74,7 +74,8 @@ export function iso(d: Date) {
 export function historyStart(today = new Date()) {
   const cutoff = new Date(today);
   cutoff.setUTCDate(cutoff.getUTCDate() - 90);
-  return iso(cutoff);
+  const januaryFirst = Date.UTC(today.getUTCFullYear(), 0, 1);
+  return iso(new Date(Math.min(januaryFirst, cutoff.getTime())));
 }
 
 export function archiveForDate(data: Data, date: string, cutoff: string) {

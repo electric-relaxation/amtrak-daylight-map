@@ -218,18 +218,20 @@ test('Lake Shore Limited shows both terminals before and after picking a branch'
   }
 });
 
-test('history uses inclusive start, exclusive handoff and a rolling 90-day cutoff', async () => {
+test('history uses inclusive start, exclusive handoff and the earlier of January 1 or 90 days ago', async () => {
   const { historyStart, archiveForDate, coversDate } = await import('../lib/daylight.ts');
   const cutoff = historyStart(new Date('2026-12-08T12:00:00Z'));
-  assert.equal(cutoff, '2026-09-09');
+  assert.equal(cutoff, '2026-01-01');
+  assert.equal(historyStart(new Date('2027-01-01T00:00:00Z')), '2026-10-03');
+  assert.equal(historyStart(new Date('2028-03-31T00:00:00Z')), '2028-01-01');
   const sample = { meta: {
     effectiveFrom: '2026-12-07',
     history: [{ start: '2026-09-07', endExclusive: '2026-12-07', file: 'older.json' }],
     feeds: [{ id: 'rail', serviceFrom: '20261206', serviceThrough: '20271207' }],
   }};
   const trip = { feed: 'rail' };
-  assert.equal(archiveForDate(sample, '2026-09-08', cutoff), undefined);
-  assert.equal(archiveForDate(sample, cutoff, cutoff), 'older.json');
+  assert.equal(archiveForDate(sample, '2026-09-06', cutoff), undefined);
+  assert.equal(archiveForDate(sample, '2026-09-07', cutoff), 'older.json');
   assert.equal(archiveForDate(sample, '2026-12-06', cutoff), 'older.json');
   assert.equal(archiveForDate(sample, '2026-12-07', cutoff), undefined);
   assert.equal(coversDate(sample, trip, '2026-12-06', cutoff), false);

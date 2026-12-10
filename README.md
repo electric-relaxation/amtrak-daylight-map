@@ -92,7 +92,7 @@ The included `.github/workflows/refresh-and-deploy.yml` runs on Mondays and can 
 
 This workflow is prepared, not active in the private Sites source repository. The hosted map has its own weekly refresh task. Run the importer from the latest published source so each refresh carries its history forward. Run the tests and type check, commit the validated data with a descriptive message, and publish the static build to the same Site. On failure, keep the previous publication and report the error.
 
-The importer keeps dated editions for the preceding 90 days and all future service in the newest feed. Historical dates load their edition on demand. Between September and December 2026 the retained source is the September edition. These are published timetables, not records of actual train movements.
+The importer keeps dated editions for the calendar year to date, at least the preceding 90 days, and all future service in the newest feed. Historical dates load their edition on demand. Between September and December 2026 the retained source is the September edition. These are published timetables, not records of actual train movements.
 
 ## Validation and prototype limits
 

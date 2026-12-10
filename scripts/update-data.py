@@ -232,7 +232,7 @@ def add_service_ranges(data):
 def save_snapshot(out, data):
     meta = data['meta']
     today = datetime.date.fromisoformat(meta['generated'][:10])
-    cutoff = (today - datetime.timedelta(days=90)).isoformat()
+    cutoff = min(today.replace(month=1, day=1), today - datetime.timedelta(days=90)).isoformat()
     add_service_ranges(data)
     previous = json.loads(out.read_text()) if out.exists() else None
     history = []
