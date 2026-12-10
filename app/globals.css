@@ -332,6 +332,9 @@ h1 {
   touch-action: none;
   cursor: grab;
 }
+.mapbox canvas.over-route:not(:active) {
+  cursor: pointer;
+}
 .mapbox canvas:active {
   cursor: grabbing;
 }

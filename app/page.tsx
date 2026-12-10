@@ -194,6 +194,7 @@ export default function Home() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
+  const [overRoute, setOverRoute] = useState(false);
   const hoverPopup = useRef<HTMLDivElement>(null);
   const sampleCache = useRef(new WeakMap<Trip, DrawTrip>());
   const [view, setView] = useState({ k: 1, x: 0, y: 0 }),
@@ -627,6 +628,19 @@ export default function Home() {
     if (!mapbox.current || !data) return;
     const rect = mapbox.current.getBoundingClientRect(),
       scale = Math.min(rect.width / 1000, rect.height / 640);
+    const x =
+        ((e.clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale -
+          view.x) /
+        view.k,
+      y =
+        ((e.clientY - rect.top - (rect.height - 640 * scale) / 2) / scale -
+          view.y) /
+        view.k;
+    const radius = 10 / (scale * view.k);
+    const nearby = drawn.filter((d) =>
+      d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
+    );
+    if (e.pointerType === 'mouse') setOverRoute(nearby.length > 0);
     // Keep a stationary, traversable bridge between the track and its popup.
     // Canvas clicks still hit-test normally; only passive mouse movement sticks.
     if (preservePopup && hover && hoverPopup.current) {
@@ -642,18 +656,6 @@ export default function Home() {
       )
         return hover;
     }
-    const x =
-        ((e.clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale -
-          view.x) /
-        view.k,
-      y =
-        ((e.clientY - rect.top - (rect.height - 640 * scale) / 2) / scale -
-          view.y) /
-        view.k;
-    const radius = 10 / (scale * view.k);
-    const nearby = drawn.filter((d) =>
-      d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
-    );
     const near = [...new Set(nearby.map((d) => d.trip.route))];
     const branchedRoute = data.routes.find((r) => near.includes(r.id) && routeBranches(r.name));
     const branches = routeBranches(branchedRoute?.name);
@@ -925,6 +927,8 @@ export default function Home() {
           >
             <canvas
               ref={canvas}
+              className={overRoute ? 'over-route' : undefined}
+              onPointerLeave={() => setOverRoute(false)}
               aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
               onDoubleClick={(e) => {
                 e.preventDefault();
