@@ -336,6 +336,9 @@ export default function Home() {
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
+  const firstScheduleDate = latest?.meta.history?.[0]?.start
+    ?? latest?.meta.effectiveFrom ?? latest?.meta.generated.slice(0, 10);
+  const beforeArchive = date < cutoff || (!!firstScheduleDate && date < firstScheduleDate);
   const covered = !!data && !!trip && coversDate(data, trip, date, cutoff);
   const epoch = useMemo(
     () =>
@@ -769,7 +772,9 @@ export default function Home() {
                       {covered
                         ? 'This train does not run on this date.'
                         : 'Schedule data is unavailable for this date.'}{' '}
-                      Showing a representative timetable to estimate daylight.
+                      {beforeArchive
+                        ? 'Using the latest published timetable to estimate daylight for this date.'
+                        : 'Showing a representative timetable to estimate daylight.'}
                     </p>
                   )}
                   <div className="stop-list">
