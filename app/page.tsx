@@ -641,6 +641,18 @@ export default function Home() {
       d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
     );
     if (e.pointerType === 'mouse') setOverRoute(nearby.length > 0);
+    let station: string | undefined;
+    let closestDistance = radius * 0.7;
+    for (const id of stationIds) {
+      const stop = data.stops[id];
+      const [sx, sy] = project([stop.lon, stop.lat])!;
+      const distance = Math.hypot(sx - x, sy - y);
+      if (distance < closestDistance) {
+        station = id;
+        closestDistance = distance;
+      }
+    }
+    let anchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     // Keep a stationary, traversable bridge between the track and its popup.
     // Canvas clicks still hit-test normally; only passive mouse movement sticks.
     if (preservePopup && hover && hoverPopup.current) {
@@ -653,8 +665,10 @@ export default function Home() {
         e.clientX <= Math.max(anchorX, popup.right) + padding &&
         e.clientY >= Math.min(anchorY, popup.top) - padding &&
         e.clientY <= Math.max(anchorY, popup.bottom) + padding
-      )
-        return hover;
+      ) {
+        if (!station || station === hover.station) return hover;
+        anchor = { x: hover.x, y: hover.y };
+      }
     }
     const near = [...new Set(nearby.map((d) => d.trip.route))];
     const branchedRoute = data.routes.find((r) => near.includes(r.id) && routeBranches(r.name));
@@ -673,16 +687,10 @@ export default function Home() {
         if (onBranch) branchTrain = trip;
       }
     }
-    const station = stationIds.find((id) => {
-      const s = data.stops[id],
-        p = project([s.lon, s.lat])!;
-      return Math.hypot(p[0] - x, p[1] - y) < radius * 0.7;
-    });
     const found =
       near.length || station
         ? {
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top,
+            ...anchor,
             routes: near,
             branchTrain,
             station,
