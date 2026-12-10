@@ -259,34 +259,90 @@ export default function Home() {
       setHover(null);
     };
     window.addEventListener('keydown', clearFocus);
-    const element = canvas.current;
-    const wheelZoom = (event: WheelEvent) => {
-      // Handle wheels only over the canvas; Ctrl+wheel is trackpad pinch.
-      if (event.deltaY === 0) return;
+    const box = mapbox.current!;
+    const section = box.closest('.map-section')!;
+    // The info panel sits outside the map section and can extend past its
+    // bounds. Only intercept input where the map is actually underneath it.
+    function overMap(event: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>) {
+      const target = event.target;
+      if (!(target instanceof Element) ||
+          !(section.contains(target) || target.closest('.about-panel'))) return false;
+      const rect = box.getBoundingClientRect();
+      return event.clientX >= rect.left && event.clientX < rect.right &&
+        event.clientY >= rect.top && event.clientY < rect.bottom;
+    }
+    let safariScale: number | null = null;
+    function wheelZoom(event: WheelEvent) {
+      if (!overMap(event)) return;
       event.preventDefault();
-      const delta =
-        event.deltaY *
-        (event.deltaMode === 1
-          ? 16
-          : event.deltaMode === 2
-            ? element!.clientHeight
-            : 1);
-      updateView(
-        zoomAt(
-          viewRef.current,
-          Math.exp(
-            -Math.max(-100, Math.min(100, delta)) *
-              (event.ctrlKey ? 0.01 : 0.002),
-          ),
-          mapPoint(event.clientX, event.clientY),
-        ),
-      );
+      if (!event.deltaY || (event.ctrlKey && safariScale !== null)) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.clientHeight : 1;
+      const delta = Math.max(-100, Math.min(100, event.deltaY * unit));
+      updateView(zoomAt(viewRef.current, Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.002)),
+        mapPoint(event.clientX, event.clientY)));
       setHover(null);
-    };
-    element?.addEventListener('wheel', wheelZoom, { passive: false });
+    }
+    // Safari sends cumulative gesture scales for trackpad pinches. Touch
+    // pointers on the canvas already drive MapGestures, so scale only once.
+    function safariGesture(raw: Event) {
+      const event = raw as MouseEvent & { scale: number };
+      if (event.type === 'gesturestart') {
+        safariScale = overMap(event) ? 1 : null;
+      }
+      if (safariScale === null) return;
+      event.preventDefault();
+      if (event.type === 'gestureend') {
+        safariScale = null;
+      } else if (event.type === 'gesturechange' && Number.isFinite(event.scale) && event.scale > 0) {
+        if (!touchPinch && !gestures.current.isPinching()) {
+          updateView(zoomAt(viewRef.current, event.scale / safariScale,
+            mapPoint(event.clientX, event.clientY)));
+          setHover(null);
+        }
+        safariScale = event.scale;
+      }
+    }
+    let touchPinch: { distance: number; anchor: ReturnType<typeof mapPoint>; view: MapView } | null = null;
+    function overlayTouch(event: TouchEvent) {
+      if (event.touches.length !== 2 || event.type === 'touchcancel') {
+        if (touchPinch && event.cancelable) event.preventDefault();
+        touchPinch = null;
+        return;
+      }
+      const [a, b] = Array.from(event.touches);
+      if (!touchPinch) {
+        if (event.type !== 'touchstart' || (a.target === canvas.current && b.target === canvas.current)) return;
+        if (![a, b].every(t => overMap(t))) return;
+      }
+      const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (!distance) return;
+      event.preventDefault();
+      const anchor = mapPoint((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      if (!touchPinch) {
+        gestures.current = new MapGestures();
+        touchPinch = { distance, anchor, view: viewRef.current };
+      } else {
+        updateView(zoomAt(touchPinch.view, distance / touchPinch.distance, touchPinch.anchor, anchor));
+      }
+    }
+    function resetInput() {
+      safariScale = null;
+      touchPinch = null;
+      gestures.current = new MapGestures();
+    }
+    const options = { capture: true, passive: false };
+    const safariEvents = ['gesturestart', 'gesturechange', 'gestureend'];
+    const touchEvents = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    document.addEventListener('wheel', wheelZoom, options);
+    for (const name of safariEvents) document.addEventListener(name, safariGesture, options);
+    for (const name of touchEvents) document.addEventListener(name, overlayTouch, options);
+    window.addEventListener('blur', resetInput);
     return () => {
       window.removeEventListener('keydown', clearFocus);
-      element?.removeEventListener('wheel', wheelZoom);
+      window.removeEventListener('blur', resetInput);
+      document.removeEventListener('wheel', wheelZoom, true);
+      for (const name of safariEvents) document.removeEventListener(name, safariGesture, true);
+      for (const name of touchEvents) document.removeEventListener(name, overlayTouch, true);
     };
   }, []);
   useEffect(() => {

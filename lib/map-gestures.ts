@@ -72,6 +72,9 @@ export class MapGestures {
     this.rebase(view);
     return tap;
   }
+  isPinching() {
+    return this.pointers.size >= 2;
+  }
   has(id: number) {
     return this.pointers.has(id);
   }
