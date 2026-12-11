@@ -68,6 +68,44 @@ export type Data = {
   calendars: Record<string, { start: string; end: string; days: number[] }>;
   exceptions: Record<string, Record<string, number>>;
 };
+// Normalize each edition on load so archived and newly downloaded timetables
+// use the same stop times in the sidebar, map interpolation and station dots.
+export function normalizeVancouverTimes(data: Data): Data {
+  const station = data.stops.VAN;
+  if (station?.state !== 'WA' || station.tz !== 'America/Vancouver') return data;
+  station.tz = 'America/Los_Angeles';
+  for (const trip of data.trips) {
+    const stops = trip.stops;
+    const i = stops.findIndex(([id]) => id === 'VAN');
+    if (i < 1 || i + 1 >= stops.length) continue;
+    const previous = stops[i - 1], van = stops[i], next = stops[i + 1];
+    const incoming = (van[1] - previous[2]) / 60;
+    const outgoing = (next[1] - van[2]) / 60;
+    // December GTFS put VAN an hour early. If its clock then ran
+    // backwards, the feed rolled VAN and all later stops forward 24 hours.
+    // Match the paired anomalous legs; a timezone label alone is insufficient.
+    const fromPortland = previous[0] === 'PDX' && (
+      (next[0] === 'KEL' && outgoing >= 90 && outgoing <= 95) ||
+      (next[0] === 'BNG' && outgoing >= 130 && outgoing <= 140)
+    );
+    const fromKelso = previous[0] === 'KEL' && next[0] === 'PDX' &&
+      outgoing >= 80 && outgoing <= 105;
+    const rolled = (fromPortland || fromKelso) && incoming >= 1390 && incoming <= 1425;
+    const fromBingen = previous[0] === 'BNG' && next[0] === 'PDX' &&
+      incoming === 25 && outgoing === 102;
+    if (!rolled && !fromBingen) continue;
+    if (rolled) {
+      for (const stop of stops.slice(i)) {
+        stop[1] -= 86400;
+        stop[2] -= 86400;
+      }
+    }
+    van[1] += 3600;
+    van[2] += 3600;
+  }
+  return data;
+}
+
 export function iso(d: Date) {
   return d.toISOString().slice(0, 10);
 }

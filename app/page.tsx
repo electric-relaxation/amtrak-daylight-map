@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/select';
 import {
   stationLabel,
+  normalizeVancouverTimes,
   localDepartureSeconds,
   type Data,
   type Trip,
@@ -185,7 +186,7 @@ export default function Home() {
         return response.json();
       })
       .then((snapshot) => {
-        if (!controller.signal.aborted) setLoaded({ file: archive, data: snapshot as Data });
+        if (!controller.signal.aborted) setLoaded({ file: archive, data: normalizeVancouverTimes(snapshot as Data) });
       })
       .catch(() => { if (!controller.signal.aborted) setFailedArchive(archive); });
     return () => controller.abort();
@@ -372,7 +373,7 @@ export default function Home() {
       ),
     ])
       .then(([d, s]) => {
-        setLatest(d as Data);
+        setLatest(normalizeVancouverTimes(d as Data));
         setStates(s as { name: string; path: string }[]);
         setDate(format(new Date(), 'yyyy-MM-dd'));
       })

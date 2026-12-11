@@ -239,3 +239,21 @@ test('history uses inclusive start, exclusive handoff and the earlier of January
   assert.equal(coversDate(sample, trip, '2027-12-07', cutoff), true);
   assert.equal(coversDate(sample, trip, '2027-12-08', cutoff), false);
 });
+
+test('Vancouver WA feed rollover preserves real overnight days in either direction', async () => {
+  const { normalizeVancouverTimes } = await import('../lib/daylight.ts');
+  const trip = (ids, minutes) => ({ stops: ids.map((id, i) => [id, minutes[i] * 60, minutes[i] * 60, i]) });
+  const examples = [
+    trip(['KEL', 'VAN', 'PDX'], [932, 2352, 2452]),
+    trip(['PDX', 'VAN', 'KEL'], [2476, 3873, 3965]),
+    trip(['KEL', 'VAN', 'PDX'], [932, 972, 1012]),
+    trip(['BNG', 'VAN', 'PDX'], [3610, 3635, 3737]),
+  ];
+  const sample = { stops: { VAN: { state: 'WA', tz: 'America/Vancouver' }, VAC: { tz: 'America/Vancouver' } }, trips: examples };
+  normalizeVancouverTimes(sample);
+  assert.equal(sample.stops.VAN.tz, 'America/Los_Angeles');
+  assert.equal(sample.stops.VAC.tz, 'America/Vancouver');
+  assert.deepEqual(examples.map(t => t.stops.map(s => s[1] / 60)), [
+    [932, 972, 1012], [2476, 2493, 2525], [932, 972, 1012], [3610, 3695, 3737],
+  ]);
+});
