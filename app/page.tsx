@@ -197,9 +197,13 @@ export default function Home() {
     [about, setAbout] = useState(false);
   const [dotFill, setDotFill] = useState<DotColor>();
   const [dotBorder, setDotBorder] = useState<DotColor>();
-  const [dotDiameter, setDotDiameter] = useState(4.2);
-  const [maxDotScale, setMaxDotScale] = useState(1);
-  const [dotThickness, setDotThickness] = useState(0.9);
+  const [mapWidth, setMapWidth] = useState(0);
+  const [diameterOverride, setDotDiameter] = useState<number>();
+  const [thicknessOverride, setDotThickness] = useState<number>();
+  const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1200 - 850)));
+  const dotDiameter = diameterOverride ?? (3.5 + 1.5 * widthFraction);
+  const dotThickness = thicknessOverride ?? (0.6 + 0.3 * widthFraction);
+  const [maxDotScale, setMaxDotScale] = useState(2.5);
   const fillMode = dotFill ?? (dark ? 'dark' : 'light');
   const borderMode = dotBorder ?? (dark ? 'light' : 'dark');
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -530,6 +534,7 @@ export default function Home() {
       const w = box.clientWidth,
         h = box.clientHeight,
         dpr = window.devicePixelRatio || 1;
+      setMapWidth(w);
       el.width = w * dpr;
       el.height = h * dpr;
       const c = el.getContext('2d')!;
@@ -962,11 +967,11 @@ export default function Home() {
                       </select>
                     </label>
                   ))}
-                  <label>Diameter <span>{dotDiameter} px</span>
+                  <label>Diameter <span>{dotDiameter.toFixed(1)} px</span>
                     <input type="range" min="1" max="16" step="0.1" value={dotDiameter}
                       onChange={event => setDotDiameter(event.target.valueAsNumber)} />
                   </label>
-                  <label>Border thickness <span>{dotThickness} px</span>
+                  <label>Border thickness <span>{dotThickness.toFixed(2)} px</span>
                     <input type="range" min="0" max="4" step="0.1" value={dotThickness}
                       onChange={event => setDotThickness(event.target.valueAsNumber)} />
                   </label>
@@ -974,6 +979,13 @@ export default function Home() {
                     <input type="range" min="1" max="4" step="0.1" value={maxDotScale}
                       onChange={event => setMaxDotScale(event.target.valueAsNumber)} />
                   </label>
+                  <small>Map width · {mapWidth} px</small>
+                  {(diameterOverride !== undefined || thicknessOverride !== undefined) && (
+                    <button type="button" onClick={() => {
+                      setDotDiameter(undefined);
+                      setDotThickness(undefined);
+                    }}>Restore width-based sizes</button>
+                  )}
                   <small>Focused dots · {(scaledDiameter * focusDotScale).toFixed(1)} px (1.5×)</small>
                 </div>
               </details>
