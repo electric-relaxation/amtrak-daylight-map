@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { geoAlbers } from 'd3-geo';
-import { MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
+import { MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
   Sun,
   Moon,
@@ -196,6 +196,7 @@ export default function Home() {
   const [dotFill, setDotFill] = useState<DotColor>();
   const [dotBorder, setDotBorder] = useState<DotColor>();
   const [dotDiameter, setDotDiameter] = useState(4.2);
+  const [maxDotScale, setMaxDotScale] = useState(1);
   const [dotThickness, setDotThickness] = useState(0.9);
   const fillMode = dotFill ?? (dark ? 'dark' : 'light');
   const borderMode = dotBorder ?? (dark ? 'light' : 'dark');
@@ -493,6 +494,10 @@ export default function Home() {
       }),
     [drawn, date, dark],
   );
+  // Equal zoom doublings advance equal portions of the selected size increase.
+  const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
+  const scaledDiameter = dotDiameter * dotScale;
+  const scaledThickness = dotThickness * dotScale;
   const hoverStation = useMemo(() => {
     const id = hover?.station;
     const station = id && data?.stops[id];
@@ -608,9 +613,9 @@ export default function Home() {
         c.globalAlpha = selected && !focus ? 0.22 : 1;
         const routeColor = stationColors.get(id) ?? (dark ? '#53616c' : '#98a1a6');
         const pixel = 1 / (view.k * scale);
-        const radius = dotDiameter * (focus ? focusDotScale : 1) / 2;
-        const innerRadius = Math.max(0, radius - dotThickness);
-        if (dotThickness > 0) {
+        const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
+        const innerRadius = Math.max(0, radius - scaledThickness);
+        if (scaledThickness > 0) {
           c.beginPath();
           c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
           c.fillStyle = borderMode === 'route' ? routeColor : borderMode === 'light' ? '#ced9df' : '#344754';
@@ -628,7 +633,7 @@ export default function Home() {
         const s = data.stops[stop],
           p = project([s.lon, s.lat])!;
         c.beginPath();
-        const haloRadius = Math.max(6, (dotDiameter * focusDotScale / 2 + 2) / scale);
+        const haloRadius = Math.max(6, (scaledDiameter * focusDotScale / 2 + 2) / scale);
         c.arc(p[0], p[1], haloRadius / view.k, 0, Math.PI * 2);
         c.strokeStyle = dark ? '#ffd152' : '#956414';
         c.lineWidth = 2 / view.k;
@@ -656,8 +661,8 @@ export default function Home() {
     trip,
     stationIds,
     stationColors,
-    dotDiameter,
-    dotThickness,
+    scaledDiameter,
+    scaledThickness,
     fillMode,
     borderMode,
     stop,
@@ -987,7 +992,11 @@ export default function Home() {
                     <input type="range" min="0" max="4" step="0.1" value={dotThickness}
                       onChange={event => setDotThickness(event.target.valueAsNumber)} />
                   </label>
-                  <small>Focused dots · {(dotDiameter * focusDotScale).toFixed(1)} px (1.5×)</small>
+                  <label>Scale at max zoom <span>{maxDotScale.toFixed(1)}×</span>
+                    <input type="range" min="1" max="4" step="0.1" value={maxDotScale}
+                      onChange={event => setMaxDotScale(event.target.valueAsNumber)} />
+                  </label>
+                  <small>Focused dots · {(scaledDiameter * focusDotScale).toFixed(1)} px (1.5×)</small>
                 </div>
               </details>
               <button

@@ -1,3 +1,5 @@
+export const MAX_MAP_ZOOM = 32;
+
 export type MapView = { k: number; x: number; y: number };
 export type Point = { x: number; y: number };
 const midpoint = (a: Point, b: Point): Point => ({
@@ -13,7 +15,7 @@ export function zoomAt(
   anchor: Point,
   destination = anchor,
 ): MapView {
-  const k = Math.max(1, Math.min(32, view.k * factor));
+  const k = Math.max(1, Math.min(MAX_MAP_ZOOM, view.k * factor));
   return {
     k,
     x: destination.x - ((anchor.x - view.x) * k) / view.k,
