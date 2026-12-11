@@ -6,6 +6,15 @@ type Point = { x: number; y: number; km: number };
 type Segment = { a: Point; b: Point };
 type Train = { stops: [string, number, number, number][] };
 
+// Layers arrive in route-name order. Stable sorting keeps that order for ties.
+export function trackDrawOrder<T extends Train>(layers: { trip: T }[], focused?: T) {
+  const lengths = layers.map(({ trip }) => trip.stops.at(-1)![3] - trip.stops[0][3]);
+  return layers.map((_, index) => index).sort((a, b) =>
+    Number(layers[a].trip === focused) - Number(layers[b].trip === focused)
+    || lengths[a] - lengths[b],
+  );
+}
+
 function overlaps(point: Point, direction: Segment, other: Segment) {
   const dx = other.b.x - other.a.x,
     dy = other.b.y - other.a.y;

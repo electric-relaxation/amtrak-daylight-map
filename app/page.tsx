@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { visibleStations } from '@/lib/visible-stations';
+import { trackDrawOrder, visibleStations } from '@/lib/visible-stations';
 import { geoAlbers } from 'd3-geo';
 import { MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
@@ -499,8 +499,7 @@ export default function Home() {
   const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
   const scaledDiameter = dotDiameter * dotScale;
   const scaledThickness = dotThickness * dotScale;
-  const order = useMemo(() => drawn.map((_, i) => i).sort((a, b) =>
-    Number(drawn[a].trip === trip) - Number(drawn[b].trip === trip)), [drawn, trip]);
+  const order = useMemo(() => trackDrawOrder(drawn, trip), [drawn, trip]);
   const stationOwners = useMemo(() => visibleStations(order.map(i => drawn[i])), [order, drawn]);
   const stationIds = useMemo(() => [...stationOwners.keys()], [stationOwners]);
   const stationLights = useMemo(() => {
