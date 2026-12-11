@@ -428,9 +428,25 @@ h1 {
   z-index: 3;
   font-size: 14px;
 }
-.map-tooltip strong {
-  display: block;
-  margin-bottom: 8px;
+.station-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -12px 5px;
+  padding: 10px 12px;
+  border-radius: 6px 6px 0 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+}
+.station-header:only-child {
+  margin-bottom: -12px;
+  border-radius: 6px;
+  border-bottom: 0;
+}
+.station-light {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 .map-tooltip button {
   display: flex;

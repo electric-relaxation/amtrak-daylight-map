@@ -485,6 +485,26 @@ export default function Home() {
       }),
     [drawn, date, dark],
   );
+  const hoverStation = useMemo(() => {
+    const id = hover?.station;
+    const station = id && data?.stops[id];
+    if (!station) return null;
+    // Prefer the focused train, then a train in popup order that serves this stop.
+    const candidates = [trip, ...hover.routes.flatMap(route => shown.filter(t => t.route === route)), ...shown];
+    for (const train of candidates) {
+      if (!train) continue;
+      const index = train.stops.findIndex(stop => stop[0] === id);
+      if (index < 0) continue;
+      const seconds = train.stops[index][index === 0 ? 2 : 1];
+      const elevation = altitude(serviceEpoch(date, train.timezone), seconds, station.lon, station.lat);
+      return {
+        name: stationLabel(station),
+        color: lightColor(elevation, dark),
+        description: `${lightName(elevation)} for train ${train.number}`,
+      };
+    }
+    return null;
+  }, [hover, trip, shown, data, date, dark]);
   const stationIds = useMemo(
     () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
     [shown],
@@ -1008,8 +1028,12 @@ export default function Home() {
                   top: Math.max(12, hover.y - 60),
                 }}
               >
-                {hover.station && data.stops[hover.station] && (
-                  <strong>{stationLabel(data!.stops[hover.station])}</strong>
+                {hoverStation && (
+                  <strong className="station-header" title={hoverStation.description}>
+                    <span className="station-light" style={{ backgroundColor: hoverStation.color }}
+                      role="img" aria-label={hoverStation.description} />
+                    {hoverStation.name}
+                  </strong>
                 )}
                 {hover.routes.map((id) => (
                   <button key={id} onClick={() => choose(id, hover.branchTrain)}>
