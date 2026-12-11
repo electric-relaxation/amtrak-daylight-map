@@ -52,6 +52,8 @@ import {
 } from '@/lib/daylight';
 const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; km: number; sec: number };
+type DotColor = 'light' | 'dark' | 'route';
+const focusDotScale = 1.5;
 type DrawTrip = { trip: Trip; points: Sample[] };
 const shortEndpoints: Record<string, string> = {
   NYP: 'Penn Station',
@@ -191,6 +193,12 @@ export default function Home() {
     [picks, setPicks] = useState<Record<string, string>>({}),
     [stop, setStop] = useState(''),
     [about, setAbout] = useState(false);
+  const [dotFill, setDotFill] = useState<DotColor>();
+  const [dotBorder, setDotBorder] = useState<DotColor>();
+  const [dotDiameter, setDotDiameter] = useState(4.2);
+  const [dotThickness, setDotThickness] = useState(0.9);
+  const fillMode = dotFill ?? (dark ? 'dark' : 'light');
+  const borderMode = dotBorder ?? (dark ? 'light' : 'dark');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
@@ -505,6 +513,21 @@ export default function Home() {
     }
     return null;
   }, [hover, trip, shown, data, date, dark]);
+  const stationColors = useMemo(() => {
+    const result = new Map<string, string>();
+    if (!data || (fillMode !== 'route' && borderMode !== 'route')) return result;
+    // Shared stops use the last drawn train, with the focused train on top.
+    for (const train of shown) {
+      if (trip && train !== trip) continue;
+      const epoch = serviceEpoch(date, train.timezone);
+      train.stops.forEach(([id, arrival, departure], index) => {
+        const { lon, lat } = data.stops[id];
+        const seconds = index === 0 ? departure : arrival;
+        result.set(id, lightColor(altitude(epoch, seconds, lon, lat), dark));
+      });
+    }
+    return result;
+  }, [data, shown, trip, date, dark, fillMode, borderMode]);
   const stationIds = useMemo(
     () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
     [shown],
@@ -583,29 +606,39 @@ export default function Home() {
           p = project([s.lon, s.lat])!;
         const focus = selStops.has(id);
         c.globalAlpha = selected && !focus ? 0.22 : 1;
-        c.beginPath();
-        c.arc(p[0], p[1], (focus ? 2.7 : 1.65) / view.k, 0, Math.PI * 2);
-        c.fillStyle = dark ? '#17252f' : '#ffffff';
-        c.fill();
-        c.lineWidth = 0.9 / view.k;
-        c.strokeStyle = dark ? '#ced9df' : '#344754';
-        c.stroke();
+        const routeColor = stationColors.get(id) ?? (dark ? '#53616c' : '#98a1a6');
+        const pixel = 1 / (view.k * scale);
+        const radius = dotDiameter * (focus ? focusDotScale : 1) / 2;
+        const innerRadius = Math.max(0, radius - dotThickness);
+        if (dotThickness > 0) {
+          c.beginPath();
+          c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
+          c.fillStyle = borderMode === 'route' ? routeColor : borderMode === 'light' ? '#ced9df' : '#344754';
+          c.fill();
+        }
+        if (innerRadius > 0) {
+          c.beginPath();
+          c.arc(p[0], p[1], innerRadius * pixel, 0, Math.PI * 2);
+          c.fillStyle = fillMode === 'route' ? routeColor : fillMode === 'light' ? '#ffffff' : '#17252f';
+          c.fill();
+        }
       }
       c.globalAlpha = 1;
       if (stop && data.stops[stop]) {
         const s = data.stops[stop],
           p = project([s.lon, s.lat])!;
         c.beginPath();
-        c.arc(p[0], p[1], 6 / view.k, 0, Math.PI * 2);
+        const haloRadius = Math.max(6, (dotDiameter * focusDotScale / 2 + 2) / scale);
+        c.arc(p[0], p[1], haloRadius / view.k, 0, Math.PI * 2);
         c.strokeStyle = dark ? '#ffd152' : '#956414';
         c.lineWidth = 2 / view.k;
         c.stroke();
         c.font = `${14 / view.k}px Arial`;
         c.lineWidth = 4 / view.k;
         c.strokeStyle = dark ? '#0c1923' : '#eff4f6';
-        c.strokeText(stationLabel(s), p[0] + 10 / view.k, p[1] - 8 / view.k);
+        c.strokeText(stationLabel(s), p[0] + (haloRadius + 4) / view.k, p[1] - 8 / view.k);
         c.fillStyle = dark ? '#e8eef1' : '#182d3c';
-        c.fillText(stationLabel(s), p[0] + 10 / view.k, p[1] - 8 / view.k);
+        c.fillText(stationLabel(s), p[0] + (haloRadius + 4) / view.k, p[1] - 8 / view.k);
       }
     }
     render();
@@ -622,6 +655,11 @@ export default function Home() {
     selected,
     trip,
     stationIds,
+    stationColors,
+    dotDiameter,
+    dotThickness,
+    fillMode,
+    borderMode,
     stop,
   ]);
   const year = Number(date.slice(0, 4)),
@@ -928,6 +966,30 @@ export default function Home() {
         <section className="map-section" aria-label="Interactive daylight map">
           <div className="map-heading">
             <div className="map-actions">
+              <details className="dot-controls">
+                <summary>Station dots</summary>
+                <div className="dot-settings">
+                  {(['Fill', 'Border'] as const).map(label => (
+                    <label key={label}>{label} color
+                      <select value={label === 'Fill' ? fillMode : borderMode}
+                        onChange={event => (label === 'Fill' ? setDotFill : setDotBorder)(event.target.value as DotColor)}>
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                        <option value="route">Local route color</option>
+                      </select>
+                    </label>
+                  ))}
+                  <label>Diameter <span>{dotDiameter} px</span>
+                    <input type="range" min="1" max="16" step="0.1" value={dotDiameter}
+                      onChange={event => setDotDiameter(event.target.valueAsNumber)} />
+                  </label>
+                  <label>Border thickness <span>{dotThickness} px</span>
+                    <input type="range" min="0" max="4" step="0.1" value={dotThickness}
+                      onChange={event => setDotThickness(event.target.valueAsNumber)} />
+                  </label>
+                  <small>Focused dots · {(dotDiameter * focusDotScale).toFixed(1)} px (1.5×)</small>
+                </div>
+              </details>
               <button
                 className="icon-button"
                 aria-label="About the map"

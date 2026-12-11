@@ -108,6 +108,36 @@ h1 {
   pointer-events: auto;
   flex-shrink: 0;
 }
+.dot-controls summary,
+.dot-settings {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 14px;
+}
+.dot-controls summary {
+  cursor: pointer;
+  padding: 7px 10px;
+}
+.dot-settings {
+  position: absolute;
+  right: 16px;
+  top: calc(100% + 8px);
+  width: min(265px, calc(100% - 32px));
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  box-shadow: 0 4px 22px #0003;
+}
+.dot-settings label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+}
+.dot-settings input { grid-column: 1 / -1; width: 100%; }
+.dot-settings select { color: var(--foreground); background: var(--muted); padding: 4px; }
+.dot-settings small { color: var(--muted-foreground); }
 .map-actions .icon-button {
   background: var(--background);
 }
