@@ -1,6 +1,7 @@
 'use client';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
+import { visibleStations } from '@/lib/visible-stations';
 import { geoAlbers } from 'd3-geo';
 import { MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
@@ -498,45 +499,28 @@ export default function Home() {
   const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
   const scaledDiameter = dotDiameter * dotScale;
   const scaledThickness = dotThickness * dotScale;
-  const hoverStation = useMemo(() => {
-    const id = hover?.station;
-    const station = id && data?.stops[id];
-    if (!station) return null;
-    // Prefer the focused train, then a train in popup order that serves this stop.
-    const candidates = [trip, ...hover.routes.flatMap(route => shown.filter(t => t.route === route)), ...shown];
-    for (const train of candidates) {
-      if (!train) continue;
-      const index = train.stops.findIndex(stop => stop[0] === id);
-      if (index < 0) continue;
-      const seconds = train.stops[index][index === 0 ? 2 : 1];
-      const elevation = altitude(serviceEpoch(date, train.timezone), seconds, station.lon, station.lat);
-      return {
-        name: stationLabel(station),
-        color: lightColor(elevation, dark),
-        description: `${lightName(elevation)} for train ${train.number}`,
-      };
-    }
-    return null;
-  }, [hover, trip, shown, data, date, dark]);
-  const stationColors = useMemo(() => {
-    const result = new Map<string, string>();
-    if (!data || (fillMode !== 'route' && borderMode !== 'route')) return result;
-    // Shared stops use the last drawn train, with the focused train on top.
+  const order = useMemo(() => drawn.map((_, i) => i).sort((a, b) =>
+    Number(drawn[a].trip === trip) - Number(drawn[b].trip === trip)), [drawn, trip]);
+  const stationOwners = useMemo(() => visibleStations(order.map(i => drawn[i])), [order, drawn]);
+  const stationIds = useMemo(() => [...stationOwners.keys()], [stationOwners]);
+  const stationLights = useMemo(() => {
+    const lights = new Map<string, { color: string; description: string }>();
+    if (!data) return lights;
     for (const train of shown) {
-      if (trip && train !== trip) continue;
       const epoch = serviceEpoch(date, train.timezone);
       train.stops.forEach(([id, arrival, departure], index) => {
+        if (stationOwners.get(id) !== train || lights.has(id)) return;
         const { lon, lat } = data.stops[id];
-        const seconds = index === 0 ? departure : arrival;
-        result.set(id, lightColor(altitude(epoch, seconds, lon, lat), dark));
+        const elevation = altitude(epoch, index === 0 ? departure : arrival, lon, lat);
+        lights.set(id, {
+          color: lightColor(elevation, dark),
+          description: `${lightName(elevation)} for train ${train.number}`,
+        });
       });
     }
-    return result;
-  }, [data, shown, trip, date, dark, fillMode, borderMode]);
-  const stationIds = useMemo(
-    () => [...new Set(shown.flatMap((t) => t.stops.map((s) => s[0])))],
-    [shown],
-  );
+    return lights;
+  }, [stationOwners, shown, data, date, dark]);
+  const hoverStation = hover?.station && stationLights.get(hover.station);
   useEffect(() => {
     const el = canvas.current,
       box = mapbox.current;
@@ -564,13 +548,6 @@ export default function Home() {
         c.fill(p);
         c.stroke(p);
       });
-      const order = drawn
-        .map((d, i) => i)
-        .sort(
-          (a, b) =>
-            Number(drawn[a].trip.id === trip?.id) -
-            Number(drawn[b].trip.id === trip?.id),
-        );
       c.lineCap = 'round';
       c.lineJoin = 'round';
       for (const idx of order) {
@@ -611,7 +588,7 @@ export default function Home() {
           p = project([s.lon, s.lat])!;
         const focus = selStops.has(id);
         c.globalAlpha = selected && !focus ? 0.22 : 1;
-        const routeColor = stationColors.get(id) ?? (dark ? '#53616c' : '#98a1a6');
+        const routeColor = selected && !focus ? (dark ? '#53616c' : '#98a1a6') : stationLights.get(id)!.color;
         const pixel = 1 / (view.k * scale);
         const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
         const innerRadius = Math.max(0, radius - scaledThickness);
@@ -660,7 +637,8 @@ export default function Home() {
     selected,
     trip,
     stationIds,
-    stationColors,
+    stationLights,
+    order,
     scaledDiameter,
     scaledThickness,
     fillMode,
@@ -1103,7 +1081,7 @@ export default function Home() {
                   <strong className="station-header" title={hoverStation.description}>
                     <span className="station-light" style={{ backgroundColor: hoverStation.color }}
                       role="img" aria-label={hoverStation.description} />
-                    {hoverStation.name}
+                    {stationLabel(data.stops[hover.station!])}
                   </strong>
                 )}
                 {hover.routes.map((id) => (
