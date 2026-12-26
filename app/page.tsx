@@ -133,16 +133,19 @@ function Choice({
   value,
   options,
   onChange,
+  onPreview,
 }: {
   label: string;
   value: string;
   options: TrainOption[];
   onChange: (v: string) => void;
+  onPreview: (id: string | undefined) => void;
 }) {
   return (
     <Select
       value={value}
       onValueChange={(v) => v && onChange(v)}
+      onOpenChange={(open) => { if (!open) onPreview(undefined); }}
       items={options}
     >
       <SelectTrigger
@@ -162,7 +165,19 @@ function Choice({
         alignItemWithTrigger={false}
       >
         {options.map((o) => (
-          <SelectItem key={o.value} value={o.value} label={o.label}>
+          <SelectItem
+            key={o.value}
+            value={o.value}
+            label={o.label}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== 'touch') onPreview(o.value);
+            }}
+            onPointerLeave={() => onPreview(undefined)}
+            onPointerCancel={() => onPreview(undefined)}
+            onFocus={(event) => {
+              if (event.currentTarget.matches(':focus-visible')) onPreview(o.value);
+            }}
+          >
             <TrainSummary option={o} />
           </SelectItem>
         ))}
@@ -208,6 +223,7 @@ export default function Home() {
   const scheduleDate = timetableDate(date, today);
   const [selected, setSelected] = useState(''),
     [picks, setPicks] = useState<Record<string, string>>({}),
+    [previewTrainId, setPreviewTrainId] = useState<string>(),
     [pinnedStop, setPinnedStop] = useState<Stop>(),
     [previewStop, setPreviewStop] = useState<Stop>(),
     [about, setAbout] = useState(false);
@@ -489,13 +505,12 @@ export default function Home() {
         : {},
     [data, scheduleDate, ew, ns],
   );
-  const preferred = useMemo(
-    () => (data ? visibleTrips(data, choices, picks) : []),
-    [data, choices, picks],
-  );
-  const trip =
-    preferred.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
-    preferred.find((t) => t.route === selected);
+  const departures = choices[selected];
+  const trip = departures?.find(t => tripKey(t) === picks[selected]) ?? departures?.[0];
+  // Keep the picker, itinerary and saved choices on the committed train.
+  // The map uses the same path and daylight calculations as a real selection.
+  const mapTrip = departures?.find(t => t.id === previewTrainId) ?? trip;
+  useEffect(() => { setPreviewTrainId(undefined); }, [selected, date, ew, ns]);
   const route = data?.routes.find((r) => r.id === selected);
   const trainOptions = useMemo(() => {
     if (!data || !choices[selected]) return [];
@@ -553,10 +568,13 @@ export default function Home() {
       };
     });
   }, [trip, data, epoch]);
-  const layers = useMemo(
-    () => data ? mapTrips(data, scheduleDate, ew, ns, preferred) : [],
-    [data, scheduleDate, ew, ns, preferred],
-  );
+  const layers = useMemo(() => {
+    if (!data) return [];
+    const mapPicks = mapTrip && mapTrip !== trip
+      ? { ...picks, [selected]: tripKey(mapTrip) }
+      : picks;
+    return mapTrips(data, scheduleDate, ew, ns, visibleTrips(data, choices, mapPicks));
+  }, [data, scheduleDate, ew, ns, choices, picks, selected, mapTrip, trip]);
   const drawn = useMemo<DrawTrip[]>(
     () =>
       !data
@@ -604,20 +622,20 @@ export default function Home() {
   const colors = useMemo(
     () =>
       drawn.map((d, i) => {
-        if (layers[i].service === 'inactive' || (selected && d.trip !== trip)) return null;
+        if (layers[i].service === 'inactive' || (selected && d.trip !== mapTrip)) return null;
         const passageEpoch = serviceEpoch(date, d.trip.timezone);
         return d.points.map((p) =>
           lightColor(altitude(passageEpoch, p.sec, p.lon, p.lat), dark),
         );
       }),
-    [drawn, layers, date, dark, selected, trip],
+    [drawn, layers, date, dark, selected, mapTrip],
   );
   // Interpolate between phone and desktop sizes, then scale evenly per zoom doubling.
   const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1100 - 850)));
   const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
   const scaledDiameter = (3.5 + 1.5 * widthFraction) * dotScale;
   const scaledThickness = (0.6 + 0.3 * widthFraction) * dotScale;
-  const order = useMemo(() => trackDrawOrder(layers, trip), [layers, trip]);
+  const order = useMemo(() => trackDrawOrder(layers, mapTrip), [layers, mapTrip]);
   const stationOwners = useMemo(() => visibleStations(order.map(i => drawn[i])), [order, drawn]);
   const stationIds = useMemo(() => [...stationOwners.keys()], [stationOwners]);
   const stationLights = useMemo(() => {
@@ -675,7 +693,7 @@ export default function Home() {
     c.lineJoin = 'round';
     for (const idx of order) {
       const { points, trip: train } = drawn[idx];
-      const focused = train === trip;
+      const focused = train === mapTrip;
       const lineColors = colors[idx];
       c.globalAlpha = 1;
       c.lineWidth = trackWidth(focused) / view.k;
@@ -710,7 +728,7 @@ export default function Home() {
       }
     }
     c.globalAlpha = 1;
-    const selStops = new Set(trip?.stops.map(([id]) => id));
+    const selStops = new Set(mapTrip?.stops.map(([id]) => id));
     const pixel = 1 / (view.k * scale);
     for (const id of stationIds) {
       const s = data.stops[id],
@@ -743,7 +761,7 @@ export default function Home() {
     view,
     dark,
     selected,
-    trip,
+    mapTrip,
     stationIds,
     stationLights,
     order,
@@ -853,7 +871,7 @@ export default function Home() {
       if (near.length === 1) return choose(near[0], trains.get(near[0]));
       // Touch and pen users need the chooser because they can't rely on hover.
       if (e.pointerType === 'mouse') {
-        const top = clickedTrack(drawn, nearby, x, y, view.k, trip);
+        const top = clickedTrack(drawn, nearby, x, y, view.k, mapTrip);
         if (top) return choose(top.route, trains.get(top.route));
       }
     }
@@ -964,6 +982,7 @@ export default function Home() {
                   <Choice
                     label="Train departure"
                     value={trip.id}
+                    onPreview={setPreviewTrainId}
                     onChange={(v) => {
                       setPicks({
                         ...picks,
