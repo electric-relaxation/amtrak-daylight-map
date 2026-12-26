@@ -736,7 +736,7 @@ h1 {
   max-height: calc(100% - 100px);
   overflow: auto;
   overscroll-behavior-y: contain;
-  width: min(460px, calc(100% - 44px));
+  width: min(476px, calc(100% - 44px));
   padding: 26px;
   background: var(--background);
   border: 1px solid var(--border);
