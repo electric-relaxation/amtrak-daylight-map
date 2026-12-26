@@ -368,6 +368,51 @@ h1 {
 .mapbox canvas:active {
   cursor: grabbing;
 }
+.station-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.station-pin,
+.station-diamond,
+.station-leader,
+.station-label {
+  position: absolute;
+}
+.station-leader {
+  height: 1.5px;
+  top: -0.75px;
+  background: var(--foreground);
+  transform-origin: left center;
+  box-shadow: 0 0 0 1px var(--map);
+}
+.station-label {
+  width: max-content;
+  padding: 5px 10px;
+  border: 1.5px solid var(--foreground);
+  border-radius: 7px;
+  background: var(--background);
+  box-shadow: 0 2px 6px #0002;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.station-diamond {
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--background);
+  border: 2px solid var(--foreground);
+  box-shadow: 0 0 0 1px var(--map);
+}
+.station-diamond span {
+  width: 54%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
 .map-message {
   position: absolute;
   left: 20%;

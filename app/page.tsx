@@ -35,6 +35,7 @@ import {
   normalizeVancouverTimes,
   localDepartureSeconds,
   type Data,
+  type Stop,
   type Trip,
   available,
   visibleTrips,
@@ -71,6 +72,42 @@ function endpointLabel(stop: Data['stops'][string]) {
     ? `${shortEndpoints[stop.id]}, ${stop.state}`
     : stationLabel(stop);
 }
+
+function mapFrame(width: number, height: number) {
+  const scale = Math.min(width / 1000, height / 640);
+  return { scale, ox: (width - 1000 * scale) / 2, oy: (height - 640 * scale) / 2 };
+}
+
+function StationPin({ station, x, y, width, radius }: {
+  station: Stop;
+  x: number;
+  y: number;
+  width: number;
+  radius: number;
+}) {
+  // Keep the label on the roomier side and flip it below stops near the top.
+  const right = x < width / 2;
+  const below = y < 120;
+  const offset = 17 + radius;
+  const angle = (right ? 45 : 135) * (below ? 1 : -1);
+  const gap = radius + 2;
+  return (
+    <div className="station-pin" style={{ left: x, top: y }}>
+      <span className="station-leader" style={{
+        width: Math.SQRT2 * offset - gap,
+        transform: `rotate(${angle}deg) translateX(${gap}px)`,
+      }} />
+      <span className="station-label" style={{
+        [right ? 'left' : 'right']: offset - 7,
+        [below ? 'top' : 'bottom']: offset,
+        maxWidth: Math.min(260, (right ? width - x : x) - offset - 8),
+      }}>
+        {endpointLabel(station)}
+      </span>
+    </div>
+  );
+}
+
 type TrainOption = {
   value: string;
   label: string;
@@ -193,11 +230,13 @@ export default function Home() {
   }, [archive, loaded?.file]);
   const [selected, setSelected] = useState(''),
     [picks, setPicks] = useState<Record<string, string>>({}),
-    [stop, setStop] = useState(''),
+    [pinnedStop, setPinnedStop] = useState<Stop>(),
+    [previewStop, setPreviewStop] = useState<Stop>(),
     [about, setAbout] = useState(false);
   const [dotFill, setDotFill] = useState<DotColor>();
   const [borderMode, setDotBorder] = useState<DotColor>('route');
   const [mapWidth, setMapWidth] = useState(0);
+  const [mapHeight, setMapHeight] = useState(0);
   const [diameterOverride, setDotDiameter] = useState<number>();
   const [thicknessOverride, setDotThickness] = useState<number>();
   const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1100 - 850)));
@@ -219,7 +258,8 @@ export default function Home() {
       branchTrain?: Trip;
       station?: string;
     } | null>(null);
-  useEffect(() => { setHover(null); setStop(''); }, [data]);
+  useEffect(() => { setHover(null); }, [data]);
+  useEffect(() => { setPinnedStop(undefined); }, [selected]);
   const live = useRef({ date, ew, ns, selected, data });
   live.current = { date, ew, ns, selected, data };
   useEffect(
@@ -235,7 +275,6 @@ export default function Home() {
           if (p.routeId !== undefined) setSelected(p.routeId);
           if (p.eastWest) setEW(p.eastWest);
           if (p.northSouth) setNS(p.northSouth);
-          setStop('');
         },
         () => ({
           date: live.current.date,
@@ -256,21 +295,36 @@ export default function Home() {
     viewRef.current = next;
     setView(next);
   }
-  function mapPoint(clientX: number, clientY: number) {
-    const rect = mapbox.current!.getBoundingClientRect();
-    const scale = Math.min(rect.width / 1000, rect.height / 640);
+  function mapPoint(clientX: number, clientY: number, rect = mapbox.current!.getBoundingClientRect()) {
+    const { scale, ox, oy } = mapFrame(rect.width, rect.height);
     return {
-      x: (clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale,
-      y: (clientY - rect.top - (rect.height - 640 * scale) / 2) / scale,
+      x: (clientX - rect.left - ox) / scale,
+      y: (clientY - rect.top - oy) / scale,
       scale,
     };
+  }
+  function stationPoint(station: Stop) {
+    const { scale, ox, oy } = mapFrame(mapWidth, mapHeight);
+    const [x, y] = project([station.lon, station.lat])!;
+    return {
+      x: ox + (view.x + x * view.k) * scale,
+      y: oy + (view.y + y * view.k) * scale,
+    };
+  }
+  function pinStation(station: Stop) {
+    setHover(null);
+    setPinnedStop(station);
+    const { x, y } = stationPoint(station);
+    if (x < 0 || x > mapWidth || y < 0 || y > mapHeight) {
+      const [px, py] = project([station.lon, station.lat])!;
+      updateView({ k: view.k, x: 500 - px * view.k, y: 320 - py * view.k });
+    }
   }
   useEffect(() => {
     const clearFocus = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing)
         return;
       setSelected('');
-      setStop('');
       setHover(null);
     };
     window.addEventListener('keydown', clearFocus);
@@ -407,6 +461,7 @@ export default function Home() {
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
+  useEffect(() => { setPreviewStop(undefined); }, [trip]);
   const firstScheduleDate = latest?.meta.history?.[0]?.start
     ?? latest?.meta.effectiveFrom ?? latest?.meta.generated.slice(0, 10);
   const beforeArchive = date < cutoff || (!!firstScheduleDate && date < firstScheduleDate);
@@ -524,6 +579,10 @@ export default function Home() {
     return lights;
   }, [stationOwners, shown, data, date, dark]);
   const hoverStation = hover?.station && stationLights.get(hover.station);
+  const pin = pinnedStop && (data?.stops[pinnedStop.id] ?? pinnedStop);
+  const previewPoint = previewStop && stationPoint(previewStop);
+  const focusedDiameter = scaledDiameter * focusDotScale;
+  const diamondSize = Math.max(13, focusedDiameter + 4);
   useEffect(() => {
     const el = canvas.current,
       box = mapbox.current;
@@ -534,14 +593,13 @@ export default function Home() {
         h = box.clientHeight,
         dpr = window.devicePixelRatio || 1;
       setMapWidth(w);
+      setMapHeight(h);
       el.width = w * dpr;
       el.height = h * dpr;
       const c = el.getContext('2d')!;
       c.scale(dpr, dpr);
       c.clearRect(0, 0, w, h);
-      const scale = Math.min(w / 1000, h / 640);
-      const ox = (w - 1000 * scale) / 2,
-        oy = (h - 640 * scale) / 2;
+      const { scale, ox, oy } = mapFrame(w, h);
       c.translate(ox + view.x * scale, oy + view.y * scale);
       c.scale(scale * view.k, scale * view.k);
       c.fillStyle = dark ? '#17252f' : '#e5ebee';
@@ -609,23 +667,6 @@ export default function Home() {
           c.fill();
         }
       }
-      c.globalAlpha = 1;
-      if (stop && data.stops[stop]) {
-        const s = data.stops[stop],
-          p = project([s.lon, s.lat])!;
-        c.beginPath();
-        const haloRadius = Math.max(6, (scaledDiameter * focusDotScale / 2 + 2) / scale);
-        c.arc(p[0], p[1], haloRadius / view.k, 0, Math.PI * 2);
-        c.strokeStyle = dark ? '#ffd152' : '#956414';
-        c.lineWidth = 2 / view.k;
-        c.stroke();
-        c.font = `${14 / view.k}px Arial`;
-        c.lineWidth = 4 / view.k;
-        c.strokeStyle = dark ? '#0c1923' : '#eff4f6';
-        c.strokeText(stationLabel(s), p[0] + (haloRadius + 4) / view.k, p[1] - 8 / view.k);
-        c.fillStyle = dark ? '#e8eef1' : '#182d3c';
-        c.fillText(stationLabel(s), p[0] + (haloRadius + 4) / view.k, p[1] - 8 / view.k);
-      }
     }
     render();
     const observer = new ResizeObserver(render);
@@ -647,7 +688,6 @@ export default function Home() {
     scaledThickness,
     fillMode,
     borderMode,
-    stop,
   ]);
   const year = Number(date.slice(0, 4)),
     day = Math.round(
@@ -659,7 +699,6 @@ export default function Home() {
       setPicks((previous) => ({ ...previous, [id]: tripKey(branchTrain) }));
     }
     setSelected(id);
-    setStop('');
     setHover(null);
   }
   function zoom(factor: number) {
@@ -671,21 +710,15 @@ export default function Home() {
     preservePopup = false,
   ) {
     if (!mapbox.current || !data) return;
-    const rect = mapbox.current.getBoundingClientRect(),
-      scale = Math.min(rect.width / 1000, rect.height / 640);
-    const x =
-        ((e.clientX - rect.left - (rect.width - 1000 * scale) / 2) / scale -
-          view.x) /
-        view.k,
-      y =
-        ((e.clientY - rect.top - (rect.height - 640 * scale) / 2) / scale -
-          view.y) /
-        view.k;
+    const rect = mapbox.current.getBoundingClientRect();
+    const point = mapPoint(e.clientX, e.clientY, rect);
+    const x = (point.x - view.x) / view.k,
+      y = (point.y - view.y) / view.k,
+      scale = point.scale;
     const radius = 10 / (scale * view.k);
     const nearby = drawn.filter((d) =>
       d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
     );
-    if (e.pointerType === 'mouse') setOverRoute(nearby.length > 0);
     let station: string | undefined;
     let closestDistance = radius * 0.7;
     for (const id of stationIds) {
@@ -697,6 +730,12 @@ export default function Home() {
         closestDistance = distance;
       }
     }
+    // At high zoom a platform can sit outside the track's hit radius.
+    if (station && !nearby.length) {
+      const owner = drawn.find(({ trip }) => trip === stationOwners.get(station));
+      if (owner) nearby.push(owner);
+    }
+    if (e.pointerType === 'mouse') setOverRoute(nearby.length > 0);
     let anchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     // Keep a stationary, traversable bridge between the track and its popup.
     // Canvas clicks still hit-test normally; only passive mouse movement sticks.
@@ -795,10 +834,7 @@ export default function Home() {
                         name={axis.name}
                         value={value}
                         checked={axis.value === value}
-                        onChange={() => {
-                          axis.set(value);
-                          setStop('');
-                        }}
+                        onChange={() => axis.set(value)}
                       />
                       <span>{label}</span>
                     </label>
@@ -848,7 +884,6 @@ export default function Home() {
                           choices[selected].find((t) => t.id === v)!,
                         ),
                       });
-                      setStop('');
                     }}
                     options={[...choices[selected]]
                       .sort(
@@ -900,11 +935,20 @@ export default function Home() {
                           <button
                             className={
                               'stop-row ' +
-                              (stop === station.id ? 'selected' : '')
+                              (pin?.id === station.id ? 'selected' : '')
                             }
                             aria-label={detail}
+                            aria-current={pin?.id === station.id}
                             title={detail}
-                            onClick={() => setStop(station.id)}
+                            onPointerEnter={(event) => {
+                              if (event.pointerType !== 'touch') setPreviewStop(station);
+                            }}
+                            onPointerLeave={() => setPreviewStop(undefined)}
+                            onFocus={(event) => {
+                              if (event.currentTarget.matches(':focus-visible')) setPreviewStop(station);
+                            }}
+                            onBlur={() => setPreviewStop(current => current === station ? undefined : current)}
+                            onClick={() => pinStation(station)}
                           >
                             <span
                               className="stop-dot"
@@ -1061,7 +1105,6 @@ export default function Home() {
                   const h = hit(e);
                   if (h === null) choose('');
                   if (h?.routes.length === 1) choose(h.routes[0], h.branchTrain);
-                  if (h?.station) setStop(h.station);
                 }
               }}
               onPointerCancel={(e) => {
@@ -1071,6 +1114,21 @@ export default function Home() {
                 gestures.current.up(e.pointerId, viewRef.current, true);
               }}
             />
+            <div className="station-overlay" aria-hidden="true">
+              {pin && selected && (
+                <StationPin station={pin} {...stationPoint(pin)} width={mapWidth} radius={focusedDiameter / 2} />
+              )}
+              {previewStop && previewPoint && (
+                <div className="station-diamond" style={{
+                  left: previewPoint.x,
+                  top: previewPoint.y,
+                  width: diamondSize,
+                  height: diamondSize,
+                }}>
+                  <span style={{ background: stationLights.get(previewStop.id)?.color }} />
+                </div>
+              )}
+            </div>
             {!data && (
               <div className="map-message" role="status">
                 {error || (archive && failedArchive === archive ? 'Historical schedule could not be loaded. Reload to try again.' : 'Loading Amtrak routes and schedules…')}
@@ -1288,6 +1346,7 @@ export default function Home() {
             <dt>Pan</dt><dd>Drag the map.</dd>
             <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
             <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, choose a route from the popup.</dd>
+            <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap the stop to pin its label.</dd>
             <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
           </dl>
           <h3>Sources</h3>
