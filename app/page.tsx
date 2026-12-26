@@ -1083,7 +1083,6 @@ export default function Home() {
                             aria-label={detail}
                             aria-pressed={pin?.id === station.id}
                             data-preview={previewStop === station || undefined}
-                            title={detail}
                             onPointerEnter={(event) => {
                               if (event.pointerType !== 'touch') setPreviewStop(station);
                             }}
@@ -1252,7 +1251,7 @@ export default function Home() {
             {hover && data && (
               <div ref={hoverPopup} className="map-tooltip">
                 {hoverStation && (
-                  <strong className="station-header" title={hoverStation.description}>
+                  <strong className="station-header">
                     <span className="station-light" style={{ backgroundColor: hoverStation.color }}
                       role="img" aria-label={hoverStation.description} />
                     {stationLabel(data.stops[hover.station!])}
