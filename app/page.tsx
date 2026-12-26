@@ -206,7 +206,7 @@ function ScheduleCoverage({ data, today }: { data: Data; today: string }) {
     coverageDates.formatRange(new Date(start), new Date(end));
   return (
     <>
-      <h4>Schedule coverage</h4>
+      <h3>Schedule coverage</h3>
       <ul>
         {data.meta.feeds.map((feed) => {
           const isoDate = (day: string) => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
@@ -424,6 +424,8 @@ export default function Home() {
     }
     let safariScale: number | null = null;
     function wheelZoom(event: WheelEvent) {
+      // Let the info panel scroll normally. Trackpad pinches send Ctrl+wheel.
+      if (!event.ctrlKey && event.target instanceof Element && event.target.closest('.about-panel')) return;
       if (!overMap(event)) return;
       event.preventDefault();
       if (!event.deltaY || (event.ctrlKey && safariScale !== null)) return;
@@ -1449,16 +1451,15 @@ export default function Home() {
             See where each Amtrak train travels in daylight, twilight, and darkness.
             Select a route to view its stations and schedule.
             Gray segments have no scheduled train in the chosen direction.
-            When you select a train, other trains also fade to gray.
           </p>
           <p className="mobile-view-note">This map is best viewed on a desktop.</p>
           <h3>Controls</h3>
           <dl className="map-controls-guide">
             <dt>Pan</dt><dd>Drag the map.</dd>
-            <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
-            <dt>Focus</dt><dd>Select a route from the list to fit it in view, or select it on the map to keep your zoom. On shared track, click to focus the visible route. Hover or tap to choose a route from the popup.</dd>
-            <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap to pin its label, then select the same stop again to remove it.</dd>
-            <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
+            <dt>Zoom</dt><dd>Scroll, pinch, and double-click.</dd>
+            <dt>Routes</dt><dd>Select a route on the map or sidebar to highlight it.</dd>
+            <dt>Stations</dt><dd>Hover over a stop in the sidebar to highlight it and click it to pin its label.</dd>
+            <dt>Clear focus</dt><dd>Click empty map space or press escape.</dd>
           </dl>
           <h3>Sources</h3>
           <ul>
@@ -1480,6 +1481,7 @@ export default function Home() {
           <h3>Other resources</h3>
           <ul>
             <li><a href="https://asm.transitdocs.com" target="_blank" rel="noreferrer">Real-time train locations</a></li>
+            <li><a href="https://juckins.net/asmad/" target="_blank" rel="noreferrer">Past Amtrak on-time performance</a></li>
             <li><a href="https://railforless.us" target="_blank" rel="noreferrer">Find Amtrak fares with RailForLess</a></li>
             <li><a href="https://www.amtrak.com/content/dam/projects/dotcom/english/public/documents/Maps/Amtrak-System-Map-020923.pdf" target="_blank" rel="noreferrer">Amtrak system map (PDF)</a></li>
             <li><a href="https://amtrakexplorer.com" target="_blank" rel="noreferrer">Interactive Amtrak system map</a></li>
