@@ -55,8 +55,8 @@ import {
 } from '@/lib/daylight';
 const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; km: number; sec: number };
-type DotColor = 'light' | 'dark' | 'route';
 const focusDotScale = 1.5;
+const maxDotScale = 2.5;
 type DrawTrip = { trip: Trip; points: Sample[] };
 const shortEndpoints: Record<string, string> = {
   NYP: 'Penn Station',
@@ -233,17 +233,8 @@ export default function Home() {
     [pinnedStop, setPinnedStop] = useState<Stop>(),
     [previewStop, setPreviewStop] = useState<Stop>(),
     [about, setAbout] = useState(false);
-  const [dotFill, setDotFill] = useState<DotColor>();
-  const [borderMode, setDotBorder] = useState<DotColor>('route');
   const [mapWidth, setMapWidth] = useState(0);
   const [mapHeight, setMapHeight] = useState(0);
-  const [diameterOverride, setDotDiameter] = useState<number>();
-  const [thicknessOverride, setDotThickness] = useState<number>();
-  const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1100 - 850)));
-  const dotDiameter = diameterOverride ?? (3.5 + 1.5 * widthFraction);
-  const dotThickness = thicknessOverride ?? (0.6 + 0.3 * widthFraction);
-  const [maxDotScale, setMaxDotScale] = useState(2.5);
-  const fillMode = dotFill ?? (dark ? 'dark' : 'light');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
@@ -558,10 +549,11 @@ export default function Home() {
       }),
     [drawn, date, dark],
   );
-  // Equal zoom doublings advance equal portions of the selected size increase.
+  // Interpolate between phone and desktop sizes, then scale evenly per zoom doubling.
+  const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1100 - 850)));
   const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
-  const scaledDiameter = dotDiameter * dotScale;
-  const scaledThickness = dotThickness * dotScale;
+  const scaledDiameter = (3.5 + 1.5 * widthFraction) * dotScale;
+  const scaledThickness = (0.6 + 0.3 * widthFraction) * dotScale;
   const order = useMemo(() => trackDrawOrder(drawn, trip), [drawn, trip]);
   const stationOwners = useMemo(() => visibleStations(order.map(i => drawn[i])), [order, drawn]);
   const stationIds = useMemo(() => [...stationOwners.keys()], [stationOwners]);
@@ -649,27 +641,22 @@ export default function Home() {
       }
       c.globalAlpha = 1;
       const selStops = new Set(trip?.stops.map(([id]) => id));
+      const pixel = 1 / (view.k * scale);
       for (const id of stationIds) {
         const s = data.stops[id],
           p = project([s.lon, s.lat])!;
         const focus = selStops.has(id);
         c.globalAlpha = selected && !focus ? 0.22 : 1;
         const routeColor = selected && !focus ? (dark ? '#53616c' : '#98a1a6') : stationLights.get(id)!.color;
-        const pixel = 1 / (view.k * scale);
         const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
-        const innerRadius = Math.max(0, radius - scaledThickness);
-        if (scaledThickness > 0) {
-          c.beginPath();
-          c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
-          c.fillStyle = borderMode === 'route' ? routeColor : borderMode === 'light' ? '#ced9df' : '#344754';
-          c.fill();
-        }
-        if (innerRadius > 0) {
-          c.beginPath();
-          c.arc(p[0], p[1], innerRadius * pixel, 0, Math.PI * 2);
-          c.fillStyle = fillMode === 'route' ? routeColor : fillMode === 'light' ? '#ffffff' : '#17252f';
-          c.fill();
-        }
+        c.beginPath();
+        c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
+        c.fillStyle = routeColor;
+        c.fill();
+        c.beginPath();
+        c.arc(p[0], p[1], (radius - scaledThickness) * pixel, 0, Math.PI * 2);
+        c.fillStyle = dark ? '#17252f' : '#ffffff';
+        c.fill();
       }
     }
     render();
@@ -690,8 +677,6 @@ export default function Home() {
     order,
     scaledDiameter,
     scaledThickness,
-    fillMode,
-    borderMode,
   ]);
   const year = Number(date.slice(0, 4)),
     day = Math.round(
@@ -1002,41 +987,6 @@ export default function Home() {
         <section className="map-section" aria-label="Interactive daylight map">
           <div className="map-heading">
             <div className="map-actions">
-              <details className="dot-controls">
-                <summary>Station dots</summary>
-                <div className="dot-settings">
-                  {(['Fill', 'Border'] as const).map(label => (
-                    <label key={label}>{label} color
-                      <select value={label === 'Fill' ? fillMode : borderMode}
-                        onChange={event => (label === 'Fill' ? setDotFill : setDotBorder)(event.target.value as DotColor)}>
-                        <option value="light">Light</option>
-                        <option value="dark">Dark</option>
-                        <option value="route">Local route color</option>
-                      </select>
-                    </label>
-                  ))}
-                  <label>Diameter <span>{dotDiameter.toFixed(1)} px</span>
-                    <input type="range" min="1" max="16" step="0.1" value={dotDiameter}
-                      onChange={event => setDotDiameter(event.target.valueAsNumber)} />
-                  </label>
-                  <label>Border thickness <span>{dotThickness.toFixed(2)} px</span>
-                    <input type="range" min="0" max="4" step="0.1" value={dotThickness}
-                      onChange={event => setDotThickness(event.target.valueAsNumber)} />
-                  </label>
-                  <label>Scale at max zoom <span>{maxDotScale.toFixed(1)}×</span>
-                    <input type="range" min="1" max="4" step="0.1" value={maxDotScale}
-                      onChange={event => setMaxDotScale(event.target.valueAsNumber)} />
-                  </label>
-                  <small>Map width · {mapWidth} px</small>
-                  {(diameterOverride !== undefined || thicknessOverride !== undefined) && (
-                    <button type="button" onClick={() => {
-                      setDotDiameter(undefined);
-                      setDotThickness(undefined);
-                    }}>Restore width-based sizes</button>
-                  )}
-                  <small>Focused dots · {(scaledDiameter * focusDotScale).toFixed(1)} px (1.5×)</small>
-                </div>
-              </details>
               <button
                 className="icon-button"
                 aria-label="About the map"
