@@ -13,6 +13,7 @@ const html = fs.existsSync(source + '/index.html')
 fs.copyFileSync(html, mount + '/index.html');
 fs.cpSync(source + '/data', mount + '/data', { recursive: true });
 fs.copyFileSync(source + '/favicon.svg', mount + '/favicon.svg');
+fs.copyFileSync(source + '/favicon.png', mount + '/favicon.png');
 if (fs.existsSync(source + '/amtrak-map.rsc'))
   fs.copyFileSync(source + '/amtrak-map.rsc', mount + '/index.rsc');
 const doc = fs.readFileSync(mount + '/index.html', 'utf8');
