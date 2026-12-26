@@ -212,8 +212,11 @@ export type MapTrip = {
   service: 'scheduled' | 'estimated' | 'inactive';
 };
 
-// The picker can offer just the day's trains, but the map needs every path.
 // A short turn may use only part of the same GTFS shape as a through train.
+export const tripPathKey = (trip: Trip) =>
+  `${trip.shape}|${trip.stops[0][3]}|${trip.stops.at(-1)![3]}`;
+
+// The picker can offer just the day's trains, but the map needs every path.
 export function mapTrips(
   data: Data,
   date: string,
@@ -226,7 +229,7 @@ export function mapTrips(
   for (const trip of data.trips) {
     if (trip.direction !== ew && trip.direction !== ns) continue;
     const paths = routes.get(trip.route)!;
-    const key = `${trip.shape}|${trip.stops[0][3]}|${trip.stops.at(-1)![3]}`;
+    const key = tripPathKey(trip);
     const previous = paths.get(key);
     const service = !coversDate(data, trip, date)
       ? 'estimated'

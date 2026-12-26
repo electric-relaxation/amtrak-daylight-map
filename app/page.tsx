@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { format } from 'date-fns';
 import { clickedTrack, trackDrawOrder, trackWidth, visibleStations } from '@/lib/visible-stations';
 import { geoAlbers } from 'd3-geo';
-import { MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
+import { fitRoute, mapFrame, MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
   Sun,
   Moon,
@@ -44,6 +44,7 @@ import {
   coversDate,
   routeBranches,
   tripKey,
+  tripPathKey,
   serviceEpoch,
   timeAt,
   altitude,
@@ -75,9 +76,20 @@ function endpointLabel(stop: Data['stops'][string]) {
     : stationLabel(stop);
 }
 
-function mapFrame(width: number, height: number) {
-  const scale = Math.min(width / 1000, height / 640);
-  return { scale, ox: (width - 1000 * scale) / 2, oy: (height - 640 * scale) / 2 };
+function routePadding(box: HTMLElement) {
+  const section = box.parentElement!;
+  const rect = box.getBoundingClientRect();
+  const actions = section.querySelector('.map-actions')!.getBoundingClientRect();
+  const tools = section.querySelector('.map-tools')!.getBoundingClientRect();
+  const legend = section.querySelector('.map-bottom')!.getBoundingClientRect();
+  const margin = Math.max(22, Math.min(rect.width, rect.height) * 0.07);
+  // Leave room for the corner controls and legend, even on short screens.
+  return {
+    left: margin,
+    right: Math.max(margin, rect.right - tools.left + 12),
+    top: Math.min(rect.height / 4, Math.max(margin, actions.bottom - rect.top + 12)),
+    bottom: Math.min(rect.height / 4, Math.max(margin, rect.bottom - legend.top + 8)),
+  };
 }
 
 function StationPin({ station, x, y, width, radius }: {
@@ -295,7 +307,9 @@ export default function Home() {
     mapLayer = useRef<HTMLDivElement>(null);
   const gestures = useRef(new MapGestures());
   const viewRef = useRef(view);
+  const sidebarFit = useRef<{ id: string; points: Sample[]; previous: MapView } | null>(null);
   function updateView(next: MapView) {
+    sidebarFit.current = null;
     viewRef.current = next;
     setView(next);
   }
@@ -312,6 +326,7 @@ export default function Home() {
     return distance;
   }
   function dragView(next: MapView) {
+    sidebarFit.current = null;
     viewRef.current = next;
     // Repaint before a long drag reaches the edge of the extra map area.
     if (next.k !== view.k || translateLayer(next) >= panMargin * 0.8) {
@@ -321,6 +336,22 @@ export default function Home() {
   function finishDrag() {
     setView(viewRef.current);
   }
+  // Keep a sidebar selection fitted through resizes until the user navigates.
+  // A map click on a different route keeps the current viewport.
+  useLayoutEffect(() => {
+    const fit = sidebarFit.current;
+    if (!fit) return;
+    if (fit.id !== selected) {
+      sidebarFit.current = null;
+      if (!selected) updateView(fit.previous);
+      return;
+    }
+    const next = fitRoute(fit.points, mapWidth, mapHeight, routePadding(mapbox.current!));
+    if (next) {
+      viewRef.current = next;
+      setView(next);
+    }
+  }, [selected, mapWidth, mapHeight]);
   useLayoutEffect(() => {
     const box = mapbox.current!;
     function measure() {
@@ -780,6 +811,23 @@ export default function Home() {
     setSelected(id);
     setHover(null);
   }
+  function chooseFromSidebar(id: string) {
+    // Fit every path in the picker, including branches and fallback schedules.
+    // Ignore inactive extensions that have no train to preview on this date.
+    const paths = new Set(choices[id].map(tripPathKey));
+    const points = drawn
+      .filter(d => d.trip.route === id && paths.has(tripPathKey(d.trip)))
+      .flatMap(d => d.points);
+    sidebarFit.current = { id, points, previous: viewRef.current };
+    choose(id);
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      setDateExpanded(false);
+      mapbox.current?.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
+    }
+  }
   function zoom(factor: number) {
     updateView(zoomAt(viewRef.current, factor, { x: 500, y: 320 }));
     setHover(null);
@@ -960,7 +1008,7 @@ export default function Home() {
                 <button
                   key={r.id}
                   className="route-row"
-                  onClick={() => choose(r.id)}
+                  onClick={() => chooseFromSidebar(r.id)}
                 >
                   <span className="route-mark" />
                   <span>{r.name}</span>
@@ -969,7 +1017,7 @@ export default function Home() {
               ))}
             </div>
           ) : (
-            <div className="route-detail" id="route-content" tabIndex={-1}>
+            <div key={route.id} className="route-detail" id="route-content" tabIndex={-1}>
               <h2 className="route-title">{route.name}</h2>
               {trip ? (
                 <>
@@ -1408,7 +1456,7 @@ export default function Home() {
           <dl className="map-controls-guide">
             <dt>Pan</dt><dd>Drag the map.</dd>
             <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
-            <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, click to focus the visible route. Hover or tap to choose a route from the popup.</dd>
+            <dt>Focus</dt><dd>Select a route from the list to fit it in view, or select it on the map to keep your zoom. On shared track, click to focus the visible route. Hover or tap to choose a route from the popup.</dd>
             <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap to pin its label, then select the same stop again to remove it.</dd>
             <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
           </dl>

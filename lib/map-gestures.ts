@@ -2,6 +2,44 @@ export const MAX_MAP_ZOOM = 32;
 
 export type MapView = { k: number; x: number; y: number };
 export type Point = { x: number; y: number };
+
+export function mapFrame(width: number, height: number) {
+  const scale = Math.min(width / 1000, height / 640);
+  return { scale, ox: (width - 1000 * scale) / 2, oy: (height - 640 * scale) / 2 };
+}
+
+// Route samples are projected map coordinates. The viewport and its insets
+// are CSS pixels, independent of the extra canvas area used for dragging.
+export function fitRoute(
+  points: readonly Point[],
+  width: number,
+  height: number,
+  padding: { left: number; right: number; top: number; bottom: number },
+): MapView | null {
+  if (!points.length || width <= 0 || height <= 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  const { scale, ox, oy } = mapFrame(width, height);
+  const w = width - padding.left - padding.right;
+  const h = height - padding.top - padding.bottom;
+  if (w <= 0 || h <= 0) return null;
+  const k = Math.max(1, Math.min(
+    MAX_MAP_ZOOM,
+    w / (scale * (maxX - minX)),
+    h / (scale * (maxY - minY)),
+  ));
+  return {
+    k,
+    x: (padding.left + w / 2 - ox) / scale - k * (minX + maxX) / 2,
+    y: (padding.top + h / 2 - oy) / scale - k * (minY + maxY) / 2,
+  };
+}
+
 const midpoint = (a: Point, b: Point): Point => ({
   x: (a.x + b.x) / 2,
   y: (a.y + b.y) / 2,
