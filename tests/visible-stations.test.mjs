@@ -51,3 +51,22 @@ test('draw order uses trip distance, preserves alphabetical ties, and puts focus
   assert.deepEqual(trackDrawOrder(layers), [1, 0, 2]);
   assert.deepEqual(trackDrawOrder(layers, layers[1].trip), [0, 2, 1]);
 });
+
+test('a short running train owns shared track and the inactive extension retains its stops', () => {
+  const layer = (service, ids) => ({
+    service,
+    trip: { stops: ids.map((id, km) => [id, 0, 0, km]) },
+    points: ids.map((_, km) => ({ x: km, y: 0, km })),
+  });
+  const active = layer('scheduled', ['A', 'B']);
+  const inactive = layer('inactive', ['A', 'B', 'C']);
+  const estimated = layer('estimated', ['A', 'B']);
+  const layers = [active, inactive, estimated];
+  const order = trackDrawOrder(layers);
+  assert.deepEqual(order, [1, 2, 0]);
+  const dots = visibleStations(order.map(i => layers[i]));
+  assert.equal(dots.get('A'), active.trip);
+  assert.equal(dots.get('B'), active.trip);
+  assert.equal(dots.get('C'), inactive.trip);
+  assert.equal(trackDrawOrder(layers, inactive.trip).at(-1), 1);
+});

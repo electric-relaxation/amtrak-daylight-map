@@ -471,6 +471,9 @@ h1 {
 .map-tooltip {
   position: absolute;
   width: 235px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 20px);
+  overflow: auto;
   background: var(--background);
   padding: 12px;
   box-shadow: 0 4px 22px #0003;
@@ -509,6 +512,10 @@ h1 {
   padding: 5px 0;
   width: 100%;
   font-size: 14px;
+}
+.inactive-label {
+  color: var(--muted-foreground);
+  font-size: 13px;
 }
 .map-tooltip small {
   display: block;
@@ -852,8 +859,11 @@ h1 {
     padding: 15px 17px;
   }
   .legend {
-    gap: 16px;
+    gap: clamp(8px, 3vw, 16px);
     font-size: 13px;
+  }
+  .legend span {
+    gap: 5px;
   }
   .route-panel {
     width: 100%;

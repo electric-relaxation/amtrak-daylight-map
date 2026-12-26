@@ -6,6 +6,7 @@ import {
   active,
   available,
   coversDate,
+  mapTrips,
   timetableDate,
   serviceEpoch,
   timeAt,
@@ -267,6 +268,59 @@ test('coverage is inclusive and independent for feeds with different publication
   assert.equal(coversDate(sample, trip, '2026-12-20'), true);
   assert.equal(coversDate(sample, trip, '2027-12-21'), true);
   assert.equal(coversDate(sample, trip, '2027-12-22'), false);
+});
+
+test('map keeps every path through short turns, exceptions and days off', () => {
+  const train = (service, end, km, shape = 'main') => ({
+    service, number: service, shape, feed: 'rail', route: 'r', direction: 'west',
+    stops: [['A', 0, 0, 0], [end, 0, 0, km]],
+  });
+  const full = train('full', 'C', 300);
+  const short = train('short', 'B', 150);
+  const second = train('second', 'B', 150);
+  const branch = train('branch', 'D', 210, 'branch');
+  const sample = {
+    meta: { feeds: [{ id: 'rail', serviceFrom: '20270101', serviceThrough: '20270131' }] },
+    routes: [{ id: 'r' }],
+    trips: [full, short, second, branch, { ...full, direction: 'east', shape: 'reverse' }],
+    calendars: {},
+    exceptions: {
+      full: { 20270101: 1 },
+      short: { 20270102: 1, 20270103: 1 },
+      second: { 20270102: 1 },
+      branch: { 20270101: 1, 20270102: 1 },
+    },
+  };
+  const paths = date => mapTrips(sample, date, 'west', 'south', [second]);
+  assert.deepEqual(paths('2027-01-01').map(p => p.service), ['scheduled', 'inactive', 'scheduled']);
+  assert.deepEqual(paths('2027-01-02'), [
+    { trip: full, service: 'inactive' },
+    { trip: second, service: 'scheduled' },
+    { trip: branch, service: 'scheduled' },
+  ]);
+  assert.equal(paths('2027-01-03')[1].trip, short);
+  assert.deepEqual(paths('2027-01-04').map(p => p.service), ['inactive', 'inactive', 'inactive']);
+  assert.deepEqual(paths('2027-02-01').map(p => p.service), ['estimated', 'estimated', 'estimated']);
+});
+
+test('every published path stays visible as the date changes in both directions', () => {
+  const key = t => [t.route, t.shape, t.stops[0][3], t.stops.at(-1)[3]].join('|');
+  for (const [ew, ns] of [['west', 'south'], ['east', 'north']]) {
+    const trains = data.trips.filter(t => t.direction === ew || t.direction === ns);
+    const expected = [...new Set(trains.map(key))].sort();
+    for (const date of [data.meta.effectiveFrom, '2027-01-04', '2027-01-07', '2027-07-04', '2100-01-01']) {
+      const layers = mapTrips(data, date, ew, ns, []);
+      assert.deepEqual(layers.map(l => key(l.trip)).sort(), expected);
+      const running = new Set(trains.filter(t => active(data, t, date)).map(key));
+      for (const { trip, service } of layers) {
+        if (!coversDate(data, trip, date)) assert.equal(service, 'estimated');
+        else {
+          assert.equal(service === 'scheduled', running.has(key(trip)));
+          assert.equal(service === 'scheduled', active(data, trip, date));
+        }
+      }
+    }
+  }
 });
 
 test('Vancouver WA feed rollover preserves real overnight days in either direction', async () => {

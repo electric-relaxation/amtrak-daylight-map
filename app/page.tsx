@@ -38,6 +38,7 @@ import {
   type Stop,
   type Trip,
   available,
+  mapTrips,
   visibleTrips,
   timetableDate,
   coversDate,
@@ -224,10 +225,28 @@ export default function Home() {
       x: number;
       y: number;
       routes: string[];
-      branchTrain?: Trip;
+      trains: Map<string, Trip>;
+      inactiveRoutes: Set<string>;
       station?: string;
     } | null>(null);
-  useEffect(() => { setHover(null); }, [data]);
+  useEffect(() => { setHover(null); }, [data, date, ew, ns]);
+  useLayoutEffect(() => {
+    const popup = hoverPopup.current;
+    if (!hover || !popup) return;
+    const gap = 14;
+    const width = popup.offsetWidth;
+    const height = popup.offsetHeight;
+    const right = mapWidth - hover.x - gap;
+    const left = hover.x - gap;
+    // Keep the track clickable even with a long list of shared routes.
+    const x = right >= width + 10 ? hover.x + gap : left - width;
+    let y = hover.y - 60;
+    if (Math.max(left, right) < width + 10) {
+      y = hover.y < mapHeight / 2 ? hover.y + gap : hover.y - height - gap;
+    }
+    popup.style.left = Math.max(10, Math.min(x, mapWidth - width - 10)) + 'px';
+    popup.style.top = Math.max(10, Math.min(y, mapHeight - height - 10)) + 'px';
+  }, [hover, mapWidth, mapHeight]);
   useEffect(() => { setPinnedStop(undefined); }, [selected]);
   const live = useRef({ date, ew, ns, selected, data });
   live.current = { date, ew, ns, selected, data };
@@ -470,13 +489,13 @@ export default function Home() {
         : {},
     [data, scheduleDate, ew, ns],
   );
-  const shown = useMemo(
+  const preferred = useMemo(
     () => (data ? visibleTrips(data, choices, picks) : []),
     [data, choices, picks],
   );
   const trip =
-    shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
-    shown.find((t) => t.route === selected);
+    preferred.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
+    preferred.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
   const trainOptions = useMemo(() => {
     if (!data || !choices[selected]) return [];
@@ -497,6 +516,7 @@ export default function Home() {
   useEffect(() => { setPreviewStop(undefined); }, [trip]);
   const covered = !!data && !!trip && coversDate(data, trip, scheduleDate);
   const scheduled = covered && active(data, trip, scheduleDate);
+  const inactive = covered && !scheduled;
   const epoch = useMemo(
     () =>
       serviceEpoch(
@@ -533,11 +553,15 @@ export default function Home() {
       };
     });
   }, [trip, data, epoch]);
+  const layers = useMemo(
+    () => data ? mapTrips(data, scheduleDate, ew, ns, preferred) : [],
+    [data, scheduleDate, ew, ns, preferred],
+  );
   const drawn = useMemo<DrawTrip[]>(
     () =>
       !data
         ? []
-        : shown.map((trip) => {
+        : layers.map(({ trip }) => {
             const cached = sampleCache.current.get(trip);
             if (cached) return cached;
             const shape = data.shapes[trip.shape];
@@ -573,33 +597,40 @@ export default function Home() {
             sampleCache.current.set(trip, entry);
             return entry;
           }),
-    [data, shown],
+    [data, layers],
   );
+  const inactiveColor = dark ? '#87959f' : '#717d85';
+  const mutedColor = dark ? '#53616c' : '#98a1a6';
   const colors = useMemo(
     () =>
-      drawn.map((d) => {
+      drawn.map((d, i) => {
+        if (layers[i].service === 'inactive' || (selected && d.trip !== trip)) return null;
         const passageEpoch = serviceEpoch(date, d.trip.timezone);
         return d.points.map((p) =>
           lightColor(altitude(passageEpoch, p.sec, p.lon, p.lat), dark),
         );
       }),
-    [drawn, date, dark],
+    [drawn, layers, date, dark, selected, trip],
   );
   // Interpolate between phone and desktop sizes, then scale evenly per zoom doubling.
   const widthFraction = Math.max(0, Math.min(1, (mapWidth - 850) / (1100 - 850)));
   const dotScale = 1 + (maxDotScale - 1) * Math.log(view.k) / Math.log(MAX_MAP_ZOOM);
   const scaledDiameter = (3.5 + 1.5 * widthFraction) * dotScale;
   const scaledThickness = (0.6 + 0.3 * widthFraction) * dotScale;
-  const order = useMemo(() => trackDrawOrder(drawn, trip), [drawn, trip]);
+  const order = useMemo(() => trackDrawOrder(layers, trip), [layers, trip]);
   const stationOwners = useMemo(() => visibleStations(order.map(i => drawn[i])), [order, drawn]);
   const stationIds = useMemo(() => [...stationOwners.keys()], [stationOwners]);
   const stationLights = useMemo(() => {
     const lights = new Map<string, { color: string; description: string }>();
     if (!data) return lights;
-    for (const train of shown) {
+    for (const { trip: train, service } of layers) {
       const epoch = serviceEpoch(date, train.timezone);
       train.stops.forEach(([id, arrival, departure], index) => {
         if (stationOwners.get(id) !== train || lights.has(id)) return;
+        if (service === 'inactive') {
+          lights.set(id, { color: inactiveColor, description: 'No scheduled service' });
+          return;
+        }
         const { lon, lat } = data.stops[id];
         const elevation = altitude(epoch, index === 0 ? departure : arrival, lon, lat);
         lights.set(id, {
@@ -609,7 +640,7 @@ export default function Home() {
       });
     }
     return lights;
-  }, [stationOwners, shown, data, date, dark]);
+  }, [stationOwners, layers, data, date, dark, inactiveColor]);
   const hoverStation = hover?.station && stationLights.get(hover.station);
   const pin = pinnedStop && (data?.stops[pinnedStop.id] ?? pinnedStop);
   const previewPoint = previewStop && stationPoint(previewStop);
@@ -643,14 +674,14 @@ export default function Home() {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     for (const idx of order) {
-      const { points } = drawn[idx];
-      const focused = drawn[idx].trip.id === trip?.id;
-      const muted = !!selected && !focused;
+      const { points, trip: train } = drawn[idx];
+      const focused = train === trip;
+      const lineColors = colors[idx];
       c.globalAlpha = 1;
       c.lineWidth = (focused ? 3.8 : 2.5) / view.k;
-      if (muted) {
-        // Opaque, uniform gray keeps overlaps and daylight changes equally quiet.
-        c.strokeStyle = dark ? '#53616c' : '#98a1a6';
+      if (!lineColors) {
+        c.strokeStyle = layers[idx].service === 'inactive' && (!selected || train.route === selected)
+          ? inactiveColor : mutedColor;
         c.beginPath();
         points.forEach((p, i) =>
           i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y),
@@ -666,10 +697,15 @@ export default function Home() {
       c.stroke();
       c.lineWidth -= 1.8 / view.k;
       for (let i = 1; i < points.length; i++) {
-        c.strokeStyle = colors[idx][i];
+        c.strokeStyle = lineColors[i];
         c.beginPath();
         c.moveTo(points[i - 1].x, points[i - 1].y);
         c.lineTo(points[i].x, points[i].y);
+        // Night and full daylight often span hundreds of adjacent samples.
+        while (i + 1 < points.length && lineColors[i + 1] === lineColors[i]) {
+          i++;
+          c.lineTo(points[i].x, points[i].y);
+        }
         c.stroke();
       }
     }
@@ -681,7 +717,7 @@ export default function Home() {
         p = project([s.lon, s.lat])!;
       const focus = selStops.has(id);
       c.globalAlpha = selected && !focus ? 0.22 : 1;
-      const routeColor = selected && !focus ? (dark ? '#53616c' : '#98a1a6') : stationLights.get(id)!.color;
+      const routeColor = selected && !focus ? mutedColor : stationLights.get(id)!.color;
       const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
       c.beginPath();
       c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
@@ -695,7 +731,10 @@ export default function Home() {
     c.restore();
   }, [
     drawn,
+    layers,
     colors,
+    inactiveColor,
+    mutedColor,
     data,
     statePaths,
     mapWidth,
@@ -738,8 +777,8 @@ export default function Home() {
       y = (point.y - view.y) / view.k,
       scale = point.scale;
     const radius = 10 / (scale * view.k);
-    const nearby = drawn.filter((d) =>
-      d.points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
+    const nearby = order.filter(i =>
+      drawn[i].points.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < radius * radius),
     );
     let station: string | undefined;
     let closestDistance = radius * 0.7;
@@ -754,8 +793,8 @@ export default function Home() {
     }
     // At high zoom a platform can sit outside the track's hit radius.
     if (station && !nearby.length) {
-      const owner = drawn.find(({ trip }) => trip === stationOwners.get(station));
-      if (owner) nearby.push(owner);
+      const owner = drawn.findIndex(({ trip }) => trip === stationOwners.get(station));
+      if (owner >= 0) nearby.push(owner);
     }
     if (e.pointerType === 'mouse') setOverRoute(nearby.length > 0);
     let anchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -776,29 +815,46 @@ export default function Home() {
         anchor = { x: hover.x, y: hover.y };
       }
     }
-    const near = [...new Set(nearby.map((d) => d.trip.route))];
-    const branchedRoute = data.routes.find((r) => near.includes(r.id) && routeBranches(r.name));
-    const branches = routeBranches(branchedRoute?.name);
-    const branchHits = nearby.filter((d) => d.trip.route === branchedRoute?.id);
-    let branchTrain: Trip | undefined;
-    if (branches && branchHits.length === 1) {
-      const { trip, points } = branchHits[0];
-      const junction = trip.stops.find(([id]) => id === branches.junction);
-      if (junction) {
-        const distance = (p: Sample) => (p.x - x) ** 2 + (p.y - y) ** 2;
-        const closest = points.reduce((a, b) => distance(a) < distance(b) ? a : b);
-        const onBranch = branches.terminals.includes(trip.stops[0][0])
-          ? closest.km < junction[3]
-          : branches.terminals.includes(trip.stops.at(-1)![0]) && closest.km > junction[3];
-        if (onBranch) branchTrain = trip;
+    const near: string[] = [];
+    const trains = new Map<string, Trip>();
+    const inactiveRoutes = new Set<string>();
+    for (const route of data.routes) {
+      const hits = nearby.filter(i => layers[i].trip.route === route.id);
+      if (!hits.length) continue;
+      const branches = routeBranches(route.name);
+      const distance = (p: Sample) => (p.x - x) ** 2 + (p.y - y) ** 2;
+      const closest = (i: number) => drawn[i].points.reduce((a, b) => distance(a) < distance(b) ? a : b);
+      const top = branches
+        ? hits.reduce((a, b) => distance(closest(a)) < distance(closest(b)) ? a : b)
+        : hits.at(-1)!;
+      near.push(route.id);
+      const { trip: train, service } = layers[top];
+      if (service === 'inactive') inactiveRoutes.add(route.id);
+      // A click on a shared trunk keeps the current train. On a separate
+      // branch, select a train that actually serves the clicked track.
+      const current = choices[route.id].find(t => tripKey(t) === picks[route.id])
+        ?? choices[route.id][0];
+      if (!choices[route.id].includes(train)) continue;
+      if (branches) {
+        const junction = train.stops.find(([id]) => id === branches.junction);
+        if (!junction) continue;
+        const km = closest(top).km;
+        const onBranch = branches.terminals.includes(train.stops[0][0])
+          ? km < junction[3]
+          : branches.terminals.includes(train.stops.at(-1)![0]) && km > junction[3];
+        if (!onBranch) continue;
+      } else if (hits.some(i => layers[i].trip === current)) {
+        continue;
       }
+      trains.set(route.id, train);
     }
     const found =
       near.length || station
         ? {
             ...anchor,
             routes: near,
-            branchTrain,
+            trains,
+            inactiveRoutes,
             station,
           }
         : null;
@@ -807,9 +863,10 @@ export default function Home() {
       previous &&
       found &&
       previous.station === found.station &&
-      previous.branchTrain === found.branchTrain &&
       previous.routes.length === found.routes.length &&
-      previous.routes.every((id) => found.routes.includes(id))
+      previous.routes.every((id, i) => id === found.routes[i] &&
+        previous.trains.get(id) === trains.get(id) &&
+        previous.inactiveRoutes.has(id) === inactiveRoutes.has(id))
         ? previous
         : found,
     );
@@ -913,24 +970,29 @@ export default function Home() {
                     <span>TRAIN {trip.number}</span>
                     <strong>{trip.direction}bound</strong>
                   </div>
-                  {date < today ? (
+                  {inactive ? (
+                    <p className="notice">
+                      {date < today
+                        ? `No train is scheduled for the matching weekday, ${coverageDates.format(new Date(scheduleDate))}.`
+                        : 'This train does not run on this date.'}{' '}
+                      Times below are for reference.
+                    </p>
+                  ) : date < today ? (
                     <p className="notice">
                       {scheduled
                         ? `Estimated train times based on the ${coverageDates.format(new Date(scheduleDate))} schedule.`
                         : 'Estimated train times based on a representative timetable.'}
                     </p>
-                  ) : !scheduled && (
+                  ) : !covered && (
                     <p className="notice">
-                      {covered
-                        ? 'This train does not run on this date.'
-                        : 'Schedule data is unavailable for this date.'}{' '}
+                      Schedule data is unavailable for this date.{' '}
                       Showing a representative timetable to estimate daylight.
                     </p>
                   )}
                   <div className="stop-list">
                     {itinerary.map((row, i) => {
                       const { station, localDay } = row;
-                      const detail = `${stationLabel(station)}, ${localDay}, ${row.fullTime}, ${lightName(row.altitude)}`;
+                      const detail = `${stationLabel(station)}, ${localDay}, ${row.fullTime}, ${inactive ? 'Inactive' : lightName(row.altitude)}`;
                       return (
                         <Fragment key={station.id + i}>
                           {(i === 0 || itinerary[i - 1].localDay !== localDay) && (
@@ -958,7 +1020,7 @@ export default function Home() {
                             <span
                               className="stop-dot"
                               style={{
-                                background: lightColor(row.altitude, dark),
+                                background: inactive ? inactiveColor : lightColor(row.altitude, dark),
                               }}
                             />
                             <strong>{endpointLabel(station)}</strong>
@@ -1078,7 +1140,7 @@ export default function Home() {
                     if (gestures.current.up(e.pointerId, viewRef.current)) {
                       const h = hit(e);
                       if (h === null) choose('');
-                      if (h?.routes.length === 1) choose(h.routes[0], h.branchTrain);
+                      if (h?.routes.length === 1) choose(h.routes[0], h.trains.get(h.routes[0]));
                     }
                   }}
                   onPointerCancel={(e) => {
@@ -1113,17 +1175,7 @@ export default function Home() {
               </div>
             )}
             {hover && data && (
-              <div
-                ref={hoverPopup}
-                className="map-tooltip"
-                style={{
-                  left: Math.min(
-                    hover.x + 14,
-                    (mapbox.current?.clientWidth || 800) - 250,
-                  ),
-                  top: Math.max(12, hover.y - 60),
-                }}
-              >
+              <div ref={hoverPopup} className="map-tooltip">
                 {hoverStation && (
                   <strong className="station-header" title={hoverStation.description}>
                     <span className="station-light" style={{ backgroundColor: hoverStation.color }}
@@ -1132,8 +1184,11 @@ export default function Home() {
                   </strong>
                 )}
                 {hover.routes.map((id) => (
-                  <button key={id} onClick={() => choose(id, hover.branchTrain)}>
-                    {data.routes.find((r) => r.id === id)?.name}
+                  <button key={id} onClick={() => choose(id, hover.trains.get(id))}>
+                    <span>
+                      {data.routes.find((r) => r.id === id)?.name}
+                      {hover.inactiveRoutes.has(id) && <span className="inactive-label"> · Inactive</span>}
+                    </span>
                     <ArrowUpRight size={13} />
                   </button>
                 ))}
@@ -1170,6 +1225,9 @@ export default function Home() {
               </span>
               <span>
                 <i className="daylight" /> Daylight
+              </span>
+              <span>
+                <i style={{ background: inactiveColor }} /> Inactive
               </span>
             </div>
           </div>
@@ -1317,6 +1375,8 @@ export default function Home() {
           <p>
             See where each Amtrak train travels in daylight, twilight, and darkness.
             Select a route to view its stations and schedule.
+            Gray segments have no scheduled train in the chosen direction.
+            When you select a train, other trains also fade to gray.
           </p>
           <p className="mobile-view-note">This map is best viewed on a desktop.</p>
           <h3>Controls</h3>

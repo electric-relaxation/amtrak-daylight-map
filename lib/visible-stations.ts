@@ -6,11 +6,17 @@ type Point = { x: number; y: number; km: number };
 type Segment = { a: Point; b: Point };
 type Train = { stops: [string, number, number, number][] };
 
-// Layers arrive in route-name order. Stable sorting keeps that order for ties.
-export function trackDrawOrder<T extends Train>(layers: { trip: T }[], focused?: T) {
+// Draw inactive paths underneath the running trains, including shared portions
+// of a longer route. Stable sorting keeps the original route order for ties.
+const priority = { inactive: 0, estimated: 1, scheduled: 2 };
+export function trackDrawOrder<T extends Train>(
+  layers: { trip: T; service?: keyof typeof priority }[],
+  focused?: T,
+) {
   const lengths = layers.map(({ trip }) => trip.stops.at(-1)![3] - trip.stops[0][3]);
   return layers.map((_, index) => index).sort((a, b) =>
     Number(layers[a].trip === focused) - Number(layers[b].trip === focused)
+    || priority[layers[a].service ?? 'scheduled'] - priority[layers[b].service ?? 'scheduled']
     || lengths[a] - lengths[b],
   );
 }

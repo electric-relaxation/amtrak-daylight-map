@@ -206,6 +206,40 @@ export function visibleTrips(
     return t ? [t] : [];
   });
 }
+
+export type MapTrip = {
+  trip: Trip;
+  service: 'scheduled' | 'estimated' | 'inactive';
+};
+
+// The picker can offer just the day's trains, but the map needs every path.
+// A short turn may use only part of the same GTFS shape as a through train.
+export function mapTrips(
+  data: Data,
+  date: string,
+  ew: string,
+  ns: string,
+  preferred: Trip[],
+): MapTrip[] {
+  const routes = new Map(data.routes.map(r => [r.id, new Map<string, MapTrip>()]));
+  const preferredTrips = new Set(preferred);
+  for (const trip of data.trips) {
+    if (trip.direction !== ew && trip.direction !== ns) continue;
+    const paths = routes.get(trip.route)!;
+    const key = `${trip.shape}|${trip.stops[0][3]}|${trip.stops.at(-1)![3]}`;
+    const previous = paths.get(key);
+    const service = !coversDate(data, trip, date)
+      ? 'estimated'
+      : active(data, trip, date) ? 'scheduled' : 'inactive';
+    if (!previous ||
+        (previous.service === 'inactive' && service === 'scheduled') ||
+        (previous.service === service && preferredTrips.has(trip))) {
+      paths.set(key, { trip, service });
+    }
+  }
+  return Array.from(routes.values()).flatMap(paths => [...paths.values()]);
+}
+
 // GTFS times are seconds from agency-local noon minus 12 hours (including DST days).
 export function serviceEpoch(date: string, tz: string) {
   const noon = Date.parse(date + 'T12:00:00Z');
