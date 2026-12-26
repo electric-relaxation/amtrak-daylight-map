@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trackDrawOrder, visibleStations } from '../lib/visible-stations.ts';
+import { clickedTrack, trackDrawOrder, visibleStations } from '../lib/visible-stations.ts';
 
 test('shared track shows only the top train’s stops and retains the lower branch', () => {
   const layer = (coords, stops) => ({
@@ -50,6 +50,34 @@ test('draw order uses trip distance, preserves alphabetical ties, and puts focus
   const layers = [layer(0, 800), layer(950, 1000), layer(100, 900)];
   assert.deepEqual(trackDrawOrder(layers), [1, 0, 2]);
   assert.deepEqual(trackDrawOrder(layers, layers[1].trip), [0, 2, 1]);
+});
+
+test('direct clicks follow the visible shared track, including current focus and service changes', () => {
+  const layer = (km, service) => ({
+    trip: { stops: [['A', 0, 0, 0], ['B', 0, 0, km]] },
+    service,
+    points: [{ x: 0, y: 0, km: 0 }, { x: 10, y: 0, km }],
+  });
+  const local = layer(100, 'scheduled');
+  const express = layer(500, 'scheduled');
+  const layers = [express, local];
+  const click = focused => clickedTrack(layers, trackDrawOrder(layers, focused), 5, 0, 1, focused);
+  assert.equal(click(), express.trip);
+  assert.equal(click(local.trip), local.trip);
+  express.service = 'inactive';
+  assert.equal(click(), local.trip);
+});
+
+test('a nearby line in the popup cannot steal a click on a separate track', () => {
+  const layers = [0, 2].map(y => ({
+    trip: { y },
+    points: [{ x: 0, y, km: 0 }, { x: 10, y, km: 10 }],
+  }));
+  const click = (y, zoom) => clickedTrack(layers, [0, 1], 5, y, zoom);
+  assert.equal(click(0, 1), layers[0].trip);
+  assert.equal(click(1, 1), layers[1].trip);
+  assert.equal(click(0.8, 4), layers[0].trip);
+  assert.equal(click(1.9, 4), layers[1].trip);
 });
 
 test('a short running train owns shared track and the inactive extension retains its stops', () => {

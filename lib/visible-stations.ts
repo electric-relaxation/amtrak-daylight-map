@@ -21,6 +21,46 @@ export function trackDrawOrder<T extends Train>(
   );
 }
 
+export function trackWidth(focused: boolean) {
+  return focused ? 3.8 : 2.5;
+}
+
+// The popup has a generous hit radius. For a direct click, prefer the last
+// stroke covering the pointer, then the nearest line if the click just missed.
+export function clickedTrack<T>(
+  layers: { trip: T; points: Point[] }[],
+  nearby: number[],
+  x: number,
+  y: number,
+  zoom: number,
+  focused?: T,
+) {
+  let nearest: T | undefined;
+  let best = Infinity;
+  for (let i = nearby.length - 1; i >= 0; i--) {
+    const { trip, points } = layers[nearby[i]];
+    const radius = trackWidth(trip === focused) / (2 * zoom);
+    for (let j = 1; j < points.length; j++) {
+      const a = points[j - 1], b = points[j];
+      const distance = segmentDistance(x, y, a, b);
+      if (distance <= radius) return trip;
+      if (distance < best) {
+        nearest = trip;
+        best = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
+function segmentDistance(x: number, y: number, a: Point, b: Point) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1,
+    ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1),
+  ));
+  return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+}
+
 function overlaps(point: Point, direction: Segment, other: Segment) {
   const dx = other.b.x - other.a.x,
     dy = other.b.y - other.a.y;
@@ -32,17 +72,7 @@ function overlaps(point: Point, direction: Segment, other: Segment) {
     (sx * dx + sy * dy) ** 2 < 0.9 * (sx * sx + sy * sy) * length2
   )
     return false; // Crossing tracks do not obscure each other's stops.
-  const t = Math.max(
-    0,
-    Math.min(
-      1,
-      ((point.x - other.a.x) * dx + (point.y - other.a.y) * dy) / length2,
-    ),
-  );
-  return (
-    Math.hypot(point.x - other.a.x - t * dx, point.y - other.a.y - t * dy) <=
-    tolerance
-  );
+  return segmentDistance(point.x, point.y, other.a, other.b) <= tolerance;
 }
 
 // Visit tracks from front to back. Look up the stop on its train's actual

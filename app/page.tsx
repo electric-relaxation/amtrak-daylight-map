@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { trackDrawOrder, visibleStations } from '@/lib/visible-stations';
+import { clickedTrack, trackDrawOrder, trackWidth, visibleStations } from '@/lib/visible-stations';
 import { geoAlbers } from 'd3-geo';
 import { MAX_MAP_ZOOM, MapGestures, zoomAt, type MapView } from '@/lib/map-gestures';
 import {
@@ -678,7 +678,7 @@ export default function Home() {
       const focused = train === trip;
       const lineColors = colors[idx];
       c.globalAlpha = 1;
-      c.lineWidth = (focused ? 3.8 : 2.5) / view.k;
+      c.lineWidth = trackWidth(focused) / view.k;
       if (!lineColors) {
         c.strokeStyle = layers[idx].service === 'inactive' && (!selected || train.route === selected)
           ? inactiveColor : mutedColor;
@@ -811,7 +811,7 @@ export default function Home() {
         e.clientY >= Math.min(anchorY, popup.top) - padding &&
         e.clientY <= Math.max(anchorY, popup.bottom) + padding
       ) {
-        if (!station || station === hover.station) return hover;
+        if (!station || station === hover.station) return;
         anchor = { x: hover.x, y: hover.y };
       }
     }
@@ -848,6 +848,15 @@ export default function Home() {
       }
       trains.set(route.id, train);
     }
+    if (!preservePopup) {
+      if (!near.length) return choose('');
+      if (near.length === 1) return choose(near[0], trains.get(near[0]));
+      // Touch and pen users need the chooser because they can't rely on hover.
+      if (e.pointerType === 'mouse') {
+        const top = clickedTrack(drawn, nearby, x, y, view.k, trip);
+        if (top) return choose(top.route, trains.get(top.route));
+      }
+    }
     const found =
       near.length || station
         ? {
@@ -870,7 +879,6 @@ export default function Home() {
         ? previous
         : found,
     );
-    return found;
   }
   return (
     <main className="app">
@@ -1138,9 +1146,7 @@ export default function Home() {
                     );
                     if (next) updateView(next);
                     if (gestures.current.up(e.pointerId, viewRef.current)) {
-                      const h = hit(e);
-                      if (h === null) choose('');
-                      if (h?.routes.length === 1) choose(h.routes[0], h.trains.get(h.routes[0]));
+                      hit(e);
                     }
                   }}
                   onPointerCancel={(e) => {
@@ -1383,7 +1389,7 @@ export default function Home() {
           <dl className="map-controls-guide">
             <dt>Pan</dt><dd>Drag the map.</dd>
             <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
-            <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, choose a route from the popup.</dd>
+            <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, click to focus the visible route. Hover or tap to choose a route from the popup.</dd>
             <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap to pin its label, then select the same stop again to remove it.</dd>
             <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
           </dl>
