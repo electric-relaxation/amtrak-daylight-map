@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { trackDrawOrder, visibleStations } from '@/lib/visible-stations';
 import { geoAlbers } from 'd3-geo';
@@ -57,6 +57,8 @@ const project = geoAlbers().scale(1100).translate([500, 320]);
 type Sample = { x: number; y: number; lon: number; lat: number; km: number; sec: number };
 const focusDotScale = 1.5;
 const maxDotScale = 2.5;
+// Draw a little beyond the viewport so short pans only move the existing layer.
+const panMargin = 192;
 type DrawTrip = { trip: Trip; points: Sample[] };
 const shortEndpoints: Record<string, string> = {
   NYP: 'Penn Station',
@@ -233,8 +235,9 @@ export default function Home() {
     [pinnedStop, setPinnedStop] = useState<Stop>(),
     [previewStop, setPreviewStop] = useState<Stop>(),
     [about, setAbout] = useState(false);
-  const [mapWidth, setMapWidth] = useState(0);
-  const [mapHeight, setMapHeight] = useState(0);
+  const [{ width: mapWidth, height: mapHeight, dpr }, setMapSize] = useState({
+    width: 0, height: 0, dpr: 1,
+  });
   const [calendarOpen, setCalendarOpen] = useState(false);
   const calendarDate = new Date(date + 'T12:00:00');
   const [dateExpanded, setDateExpanded] = useState(false);
@@ -278,14 +281,57 @@ export default function Home() {
     [],
   );
   const canvas = useRef<HTMLCanvasElement>(null),
-    mapbox = useRef<HTMLDivElement>(null);
+    mapbox = useRef<HTMLDivElement>(null),
+    mapLayer = useRef<HTMLDivElement>(null);
   const gestures = useRef(new MapGestures());
   const viewRef = useRef(view);
-  viewRef.current = view;
   function updateView(next: MapView) {
     viewRef.current = next;
     setView(next);
   }
+  // The canvas and station labels share one layer. During a pan, view is its
+  // painted origin and viewRef tracks the latest position under the pointer.
+  function translateLayer(next: MapView) {
+    const { scale } = mapFrame(mapWidth, mapHeight);
+    const dx = (next.x - view.x) * scale;
+    const dy = (next.y - view.y) * scale;
+    const distance = Math.max(Math.abs(dx), Math.abs(dy));
+    if (distance <= panMargin) {
+      mapLayer.current!.style.transform = distance ? `translate3d(${dx}px, ${dy}px, 0)` : '';
+    }
+    return distance;
+  }
+  function dragView(next: MapView) {
+    viewRef.current = next;
+    // Repaint before a long drag reaches the edge of the extra map area.
+    if (next.k !== view.k || translateLayer(next) >= panMargin * 0.8) {
+      setView(next);
+    }
+  }
+  function finishDrag() {
+    setView(viewRef.current);
+  }
+  useLayoutEffect(() => {
+    const box = mapbox.current!;
+    function measure() {
+      const width = box.clientWidth;
+      const height = box.clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      setMapSize(previous =>
+        previous.width === width && previous.height === height && previous.dpr === dpr
+          ? previous
+          : { width, height, dpr },
+      );
+      finishDrag();
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
   function mapPoint(clientX: number, clientY: number, rect = mapbox.current!.getBoundingClientRect()) {
     const { scale, ox, oy } = mapFrame(rect.width, rect.height);
     return {
@@ -390,6 +436,7 @@ export default function Home() {
       }
     }
     function resetInput() {
+      finishDrag();
       safariScale = null;
       touchPinch = null;
       gestures.current = new MapGestures();
@@ -456,6 +503,22 @@ export default function Home() {
     shown.find((t) => t.route === selected && tripKey(t) === picks[selected]) ||
     shown.find((t) => t.route === selected);
   const route = data?.routes.find((r) => r.id === selected);
+  const trainOptions = useMemo(() => {
+    if (!data || !choices[selected]) return [];
+    return [...choices[selected]]
+      .sort((a, b) =>
+        localDepartureSeconds(data, a, date) - localDepartureSeconds(data, b, date) ||
+        a.number.localeCompare(b.number, undefined, { numeric: true }),
+      )
+      .map((t) => {
+        const origin = data.stops[t.stops[0][0]];
+        const destination = data.stops[t.stops.at(-1)![0]];
+        const heading = `${t.number} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], origin.tz)}`;
+        const from = endpointLabel(origin);
+        const to = endpointLabel(destination);
+        return { value: t.id, heading, from, to, label: `${heading} from ${from} to ${to}` };
+      });
+  }, [data, choices, selected, date]);
   useEffect(() => { setPreviewStop(undefined); }, [trip]);
   const firstScheduleDate = latest?.meta.history?.[0]?.start
     ?? latest?.meta.effectiveFrom ?? latest?.meta.generated.slice(0, 10);
@@ -579,95 +642,92 @@ export default function Home() {
   const previewPoint = previewStop && stationPoint(previewStop);
   const focusedDiameter = scaledDiameter * focusDotScale;
   const diamondSize = Math.max(13, focusedDiameter + 4);
-  useEffect(() => {
-    const el = canvas.current,
-      box = mapbox.current;
-    if (!el || !box || !data) return;
-    function render() {
-      if (!el || !box || !data) return;
-      const w = box.clientWidth,
-        h = box.clientHeight,
-        dpr = window.devicePixelRatio || 1;
-      setMapWidth(w);
-      setMapHeight(h);
-      el.width = w * dpr;
-      el.height = h * dpr;
-      const c = el.getContext('2d')!;
-      c.scale(dpr, dpr);
-      c.clearRect(0, 0, w, h);
-      const { scale, ox, oy } = mapFrame(w, h);
-      c.translate(ox + view.x * scale, oy + view.y * scale);
-      c.scale(scale * view.k, scale * view.k);
-      c.fillStyle = dark ? '#17252f' : '#e5ebee';
-      c.strokeStyle = dark ? '#34434d' : '#bccbd2';
-      c.lineWidth = 0.7 / view.k;
-      states.forEach((s) => {
-        const p = new Path2D(s.path);
-        c.fill(p);
-        c.stroke(p);
-      });
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      for (const idx of order) {
-        const { points } = drawn[idx];
-        const focused = drawn[idx].trip.id === trip?.id;
-        const muted = !!selected && !focused;
-        c.globalAlpha = 1;
-        c.lineWidth = (focused ? 3.8 : 2.5) / view.k;
-        if (muted) {
-          // Opaque, uniform gray keeps overlaps and daylight changes equally quiet.
-          c.strokeStyle = dark ? '#53616c' : '#98a1a6';
-          c.beginPath();
-          points.forEach((p, i) =>
-            i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y),
-          );
-          c.stroke();
-          continue;
-        }
-        // A contrasting casing keeps yellow and blue legible over borders in either theme.
-        c.strokeStyle = dark ? '#09151e' : '#f9fcff';
-        c.beginPath();
-        points.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
-        c.lineWidth += 1.8 / view.k;
-        c.stroke();
-        c.lineWidth -= 1.8 / view.k;
-        for (let i = 1; i < points.length; i++) {
-          c.strokeStyle = colors[idx][i];
-          c.beginPath();
-          c.moveTo(points[i - 1].x, points[i - 1].y);
-          c.lineTo(points[i].x, points[i].y);
-          c.stroke();
-        }
-      }
+  const statePaths = useMemo(() => states.map(s => new Path2D(s.path)), [states]);
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!el || !data || !mapWidth || !mapHeight) return;
+    // Preserve any movement since this repaint was requested.
+    translateLayer(viewRef.current);
+    const w = Math.round((mapWidth + 2 * panMargin) * dpr);
+    const h = Math.round((mapHeight + 2 * panMargin) * dpr);
+    if (el.width !== w) el.width = w;
+    if (el.height !== h) el.height = h;
+    const c = el.getContext('2d')!;
+    c.resetTransform();
+    c.clearRect(0, 0, w, h);
+    c.save();
+    c.scale(dpr, dpr);
+    const { scale, ox, oy } = mapFrame(mapWidth, mapHeight);
+    c.translate(panMargin + ox + view.x * scale, panMargin + oy + view.y * scale);
+    c.scale(scale * view.k, scale * view.k);
+    c.fillStyle = dark ? '#17252f' : '#e5ebee';
+    c.strokeStyle = dark ? '#34434d' : '#bccbd2';
+    c.lineWidth = 0.7 / view.k;
+    statePaths.forEach((p) => {
+      c.fill(p);
+      c.stroke(p);
+    });
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const idx of order) {
+      const { points } = drawn[idx];
+      const focused = drawn[idx].trip.id === trip?.id;
+      const muted = !!selected && !focused;
       c.globalAlpha = 1;
-      const selStops = new Set(trip?.stops.map(([id]) => id));
-      const pixel = 1 / (view.k * scale);
-      for (const id of stationIds) {
-        const s = data.stops[id],
-          p = project([s.lon, s.lat])!;
-        const focus = selStops.has(id);
-        c.globalAlpha = selected && !focus ? 0.22 : 1;
-        const routeColor = selected && !focus ? (dark ? '#53616c' : '#98a1a6') : stationLights.get(id)!.color;
-        const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
+      c.lineWidth = (focused ? 3.8 : 2.5) / view.k;
+      if (muted) {
+        // Opaque, uniform gray keeps overlaps and daylight changes equally quiet.
+        c.strokeStyle = dark ? '#53616c' : '#98a1a6';
         c.beginPath();
-        c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
-        c.fillStyle = routeColor;
-        c.fill();
+        points.forEach((p, i) =>
+          i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y),
+        );
+        c.stroke();
+        continue;
+      }
+      // A contrasting casing keeps yellow and blue legible over borders in either theme.
+      c.strokeStyle = dark ? '#09151e' : '#f9fcff';
+      c.beginPath();
+      points.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+      c.lineWidth += 1.8 / view.k;
+      c.stroke();
+      c.lineWidth -= 1.8 / view.k;
+      for (let i = 1; i < points.length; i++) {
+        c.strokeStyle = colors[idx][i];
         c.beginPath();
-        c.arc(p[0], p[1], (radius - scaledThickness) * pixel, 0, Math.PI * 2);
-        c.fillStyle = dark ? '#17252f' : '#ffffff';
-        c.fill();
+        c.moveTo(points[i - 1].x, points[i - 1].y);
+        c.lineTo(points[i].x, points[i].y);
+        c.stroke();
       }
     }
-    render();
-    const observer = new ResizeObserver(render);
-    observer.observe(box);
-    return () => observer.disconnect();
+    c.globalAlpha = 1;
+    const selStops = new Set(trip?.stops.map(([id]) => id));
+    const pixel = 1 / (view.k * scale);
+    for (const id of stationIds) {
+      const s = data.stops[id],
+        p = project([s.lon, s.lat])!;
+      const focus = selStops.has(id);
+      c.globalAlpha = selected && !focus ? 0.22 : 1;
+      const routeColor = selected && !focus ? (dark ? '#53616c' : '#98a1a6') : stationLights.get(id)!.color;
+      const radius = scaledDiameter * (focus ? focusDotScale : 1) / 2;
+      c.beginPath();
+      c.arc(p[0], p[1], radius * pixel, 0, Math.PI * 2);
+      c.fillStyle = routeColor;
+      c.fill();
+      c.beginPath();
+      c.arc(p[0], p[1], (radius - scaledThickness) * pixel, 0, Math.PI * 2);
+      c.fillStyle = dark ? '#17252f' : '#ffffff';
+      c.fill();
+    }
+    c.restore();
   }, [
     drawn,
     colors,
     data,
-    states,
+    statePaths,
+    mapWidth,
+    mapHeight,
+    dpr,
     view,
     dark,
     selected,
@@ -874,29 +934,7 @@ export default function Home() {
                         ),
                       });
                     }}
-                    options={[...choices[selected]]
-                      .sort(
-                        (a, b) =>
-                          localDepartureSeconds(data!, a, date) -
-                            localDepartureSeconds(data!, b, date) ||
-                          a.number.localeCompare(b.number, undefined, {
-                            numeric: true,
-                          }),
-                      )
-                      .map((t) => {
-                        const origin = data!.stops[t.stops[0][0]];
-                        const destination = data!.stops[t.stops.at(-1)![0]];
-                        const heading = `${t.number} · ${clockTime(serviceEpoch(date, t.timezone), t.stops[0][2], origin.tz)}`;
-                        const from = endpointLabel(origin);
-                        const to = endpointLabel(destination);
-                        return {
-                          value: t.id,
-                          heading,
-                          from,
-                          to,
-                          label: `${heading} from ${from} to ${to}`,
-                        };
-                      })}
+                    options={trainOptions}
                   />
                   <div className="trip-summary">
                     <span>TRAIN {trip.number}</span>
@@ -1012,77 +1050,85 @@ export default function Home() {
               if (e.pointerType === 'mouse') setHover(null);
             }}
           >
-            <canvas
-              ref={canvas}
-              className={overRoute ? 'over-route' : undefined}
-              onPointerLeave={() => setOverRoute(false)}
-              aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
-              onDoubleClick={(e) => {
-                e.preventDefault();
-                updateView(
-                  zoomAt(viewRef.current, 2, mapPoint(e.clientX, e.clientY)),
-                );
-                setHover(null);
-              }}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const point = mapPoint(e.clientX, e.clientY);
-                gestures.current.down(
-                  e.pointerId,
-                  point,
-                  viewRef.current,
-                  4 / point.scale,
-                );
-                setHover(null);
-              }}
-              onPointerMove={(e) => {
-                if (!gestures.current.has(e.pointerId)) {
-                  if (e.pointerType === 'mouse') hit(e, true);
-                  return;
-                }
-                const next = gestures.current.move(
-                  e.pointerId,
-                  mapPoint(e.clientX, e.clientY),
-                );
-                if (next) {
-                  updateView(next);
-                  setHover(null);
-                }
-              }}
-              onPointerUp={(e) => {
-                const next = gestures.current.move(
-                  e.pointerId,
-                  mapPoint(e.clientX, e.clientY),
-                );
-                if (next) updateView(next);
-                if (gestures.current.up(e.pointerId, viewRef.current)) {
-                  const h = hit(e);
-                  if (h === null) choose('');
-                  if (h?.routes.length === 1) choose(h.routes[0], h.branchTrain);
-                }
-              }}
-              onPointerCancel={(e) => {
-                gestures.current.up(e.pointerId, viewRef.current, true);
-              }}
-              onLostPointerCapture={(e) => {
-                gestures.current.up(e.pointerId, viewRef.current, true);
-              }}
-            />
-            <div className="station-overlay" aria-hidden="true">
-              {pin && selected && (
-                <StationPin station={pin} {...stationPoint(pin)} width={mapWidth} radius={focusedDiameter / 2} />
-              )}
-              {previewStop && previewPoint && (
-                <div className="station-diamond" style={{
-                  left: previewPoint.x,
-                  top: previewPoint.y,
-                  width: diamondSize,
-                  height: diamondSize,
-                }}>
-                  <span style={{ background: stationLights.get(previewStop.id)?.color }} />
+            <div className="map-viewport">
+              <div className="map-layer" ref={mapLayer}>
+                <canvas
+                  ref={canvas}
+                  style={{
+                    inset: -panMargin,
+                    width: `calc(100% + ${2 * panMargin}px)`,
+                    height: `calc(100% + ${2 * panMargin}px)`,
+                  }}
+                  className={overRoute ? 'over-route' : undefined}
+                  onPointerLeave={() => setOverRoute(false)}
+                  aria-label="Amtrak routes colored by sunlight at scheduled passage. Use the route list for accessible station details."
+                  onDoubleClick={(e) => {
+                    e.preventDefault();
+                    updateView(
+                      zoomAt(viewRef.current, 2, mapPoint(e.clientX, e.clientY)),
+                    );
+                    setHover(null);
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const point = mapPoint(e.clientX, e.clientY);
+                    gestures.current.down(
+                      e.pointerId,
+                      point,
+                      viewRef.current,
+                      4 / point.scale,
+                    );
+                    setHover(null);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!gestures.current.has(e.pointerId)) {
+                      if (e.pointerType === 'mouse') hit(e, true);
+                      return;
+                    }
+                    const next = gestures.current.move(
+                      e.pointerId,
+                      mapPoint(e.clientX, e.clientY),
+                    );
+                    if (next) dragView(next);
+                  }}
+                  onPointerUp={(e) => {
+                    const next = gestures.current.move(
+                      e.pointerId,
+                      mapPoint(e.clientX, e.clientY),
+                    );
+                    if (next) updateView(next);
+                    if (gestures.current.up(e.pointerId, viewRef.current)) {
+                      const h = hit(e);
+                      if (h === null) choose('');
+                      if (h?.routes.length === 1) choose(h.routes[0], h.branchTrain);
+                    }
+                  }}
+                  onPointerCancel={(e) => {
+                    gestures.current.up(e.pointerId, viewRef.current, true);
+                    finishDrag();
+                  }}
+                  onLostPointerCapture={(e) => {
+                    gestures.current.up(e.pointerId, viewRef.current, true);
+                    finishDrag();
+                  }}
+                />
+                <div className="station-overlay" aria-hidden="true">
+                  {pin && selected && (
+                    <StationPin station={pin} {...stationPoint(pin)} width={mapWidth} radius={focusedDiameter / 2} />
+                  )}
+                  {previewStop && previewPoint && (
+                    <div className="station-diamond" style={{
+                      left: previewPoint.x,
+                      top: previewPoint.y,
+                      width: diamondSize,
+                      height: diamondSize,
+                    }}>
+                      <span style={{ background: stationLights.get(previewStop.id)?.color }} />
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
             {!data && (
               <div className="map-message" role="status">
