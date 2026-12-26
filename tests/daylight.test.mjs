@@ -5,6 +5,8 @@ import {
   localDepartureSeconds,
   active,
   available,
+  coversDate,
+  timetableDate,
   serviceEpoch,
   timeAt,
   altitude,
@@ -218,26 +220,53 @@ test('Lake Shore Limited shows both terminals before and after picking a branch'
   }
 });
 
-test('history uses inclusive start, exclusive handoff and the earlier of January 1 or 90 days ago', async () => {
-  const { historyStart, archiveForDate, coversDate } = await import('../lib/daylight.ts');
-  const cutoff = historyStart(new Date('2026-12-08T12:00:00Z'));
-  assert.equal(cutoff, '2026-01-01');
-  assert.equal(historyStart(new Date('2027-01-01T00:00:00Z')), '2026-10-03');
-  assert.equal(historyStart(new Date('2028-03-31T00:00:00Z')), '2028-01-01');
-  const sample = { meta: {
-    effectiveFrom: '2026-12-07',
-    history: [{ start: '2026-09-07', endExclusive: '2026-12-07', file: 'older.json' }],
-    feeds: [{ id: 'rail', serviceFrom: '20261206', serviceThrough: '20271207' }],
-  }};
-  const trip = { feed: 'rail' };
-  assert.equal(archiveForDate(sample, '2026-09-06', cutoff), undefined);
-  assert.equal(archiveForDate(sample, '2026-09-07', cutoff), 'older.json');
-  assert.equal(archiveForDate(sample, '2026-12-06', cutoff), 'older.json');
-  assert.equal(archiveForDate(sample, '2026-12-07', cutoff), undefined);
-  assert.equal(coversDate(sample, trip, '2026-12-06', cutoff), false);
-  assert.equal(coversDate(sample, trip, '2026-12-07', cutoff), true);
-  assert.equal(coversDate(sample, trip, '2027-12-07', cutoff), true);
-  assert.equal(coversDate(sample, trip, '2027-12-08', cutoff), false);
+test('only past dates advance by whole 52-week periods, including leap days and DST', () => {
+  const today = '2026-12-26';
+  assert.equal(timetableDate(today, today), today);
+  assert.equal(timetableDate('2027-03-01', today), '2027-03-01');
+  assert.equal(timetableDate('2028-02-29', today), '2028-02-29');
+  assert.equal(timetableDate('2026-12-25', today), '2027-12-24');
+  assert.equal(timetableDate('2025-12-27', today), today);
+  assert.equal(timetableDate('2026-03-08', today), '2027-03-07');
+  assert.equal(timetableDate('2026-11-01', today), '2027-10-31');
+  assert.equal(timetableDate('2024-02-29', today), '2027-02-25');
+});
+
+test('past previews select the matching weekday service and honor service exceptions', () => {
+  const sample = {
+    routes: [{ id: 'r', name: 'Regional' }],
+    trips: ['wed', 'thu', 'special'].map(service => ({
+      number: service, service, route: 'r', direction: 'west', stops: [['A', 0, 0, 0], ['B', 0, 0, 20]],
+    })),
+    calendars: {
+      wed: { start: '20270101', end: '20271231', days: [0, 0, 0, 1, 0, 0, 0] },
+      thu: { start: '20270101', end: '20271231', days: [0, 0, 0, 0, 1, 0, 0] },
+    },
+    exceptions: { wed: { 20271020: 2 }, special: { 20271020: 1 } },
+  };
+  const options = date => available(sample, 'r', timetableDate(date, '2026-12-26'), 'west', 'south')
+    .map(t => t.number);
+  assert.deepEqual(options('2026-10-14'), ['wed']);
+  assert.deepEqual(options('2026-10-15'), ['thu']);
+  assert.deepEqual(options('2026-10-21'), ['special']);
+  assert.deepEqual(options('2027-10-14'), ['thu']);
+  assert.equal(options('2026-10-16').length, 3); // No Friday trains, use representative trips.
+});
+
+test('coverage is inclusive and independent for feeds with different publication windows', () => {
+  const sample = { meta: { feeds: [
+    { id: 'amtrak', serviceFrom: '20261220', serviceThrough: '20271221' },
+    { id: 'gr:', serviceFrom: '20241118', serviceThrough: '20261231' },
+  ] }};
+  const trip = { feed: 'amtrak' };
+  const shifted = timetableDate('2026-10-14', '2026-12-26');
+  assert.equal(shifted, '2027-10-13');
+  assert.equal(coversDate(sample, trip, shifted), true);
+  assert.equal(coversDate(sample, { feed: 'gr:' }, shifted), false);
+  assert.equal(coversDate(sample, trip, '2026-12-19'), false);
+  assert.equal(coversDate(sample, trip, '2026-12-20'), true);
+  assert.equal(coversDate(sample, trip, '2027-12-21'), true);
+  assert.equal(coversDate(sample, trip, '2027-12-22'), false);
 });
 
 test('Vancouver WA feed rollover preserves real overnight days in either direction', async () => {

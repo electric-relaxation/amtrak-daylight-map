@@ -39,8 +39,7 @@ import {
   type Trip,
   available,
   visibleTrips,
-  historyStart,
-  archiveForDate,
+  timetableDate,
   coversDate,
   routeBranches,
   tripKey,
@@ -174,62 +173,38 @@ const coverageDates = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 
-function ScheduleCoverage({ data, cutoff }: { data: Data; cutoff: string }) {
-  const effective = data.meta.effectiveFrom ?? data.meta.generated.slice(0, 10);
+function ScheduleCoverage({ data, today }: { data: Data; today: string }) {
   const formatRange = (start: string, end: string) =>
     coverageDates.formatRange(new Date(start), new Date(end));
-  const history = data.meta.history?.filter((entry) => entry.endExclusive > cutoff);
-  const first = history?.[0];
-  const last = history?.at(-1);
   return (
     <>
       <h4>Schedule coverage</h4>
       <ul>
-        {first && last && (
-          <li>Archived schedules · {formatRange(
-            first.start < cutoff ? cutoff : first.start,
-            new Date(Date.parse(last.endExclusive) - 86400000).toISOString().slice(0, 10),
-          )}</li>
-        )}
         {data.meta.feeds.map((feed) => {
           const isoDate = (day: string) => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
-          const start = [effective, cutoff, isoDate(feed.serviceFrom)].sort().at(-1)!;
+          const start = [today, isoDate(feed.serviceFrom)].sort()[1];
           const end = isoDate(feed.serviceThrough);
           return start <= end && <li key={feed.id}>{feed.name} · {formatRange(start, end)}</li>;
         })}
       </ul>
+      <p>
+        For past dates, the map estimates train times using the same weekday
+        52 weeks later when available. Daylight always follows the selected date.
+      </p>
     </>
   );
 }
 
 export default function Home() {
-  const [latest, setLatest] = useState<Data | null>(null),
+  const [data, setData] = useState<Data | null>(null),
     [states, setStates] = useState<{ name: string; path: string }[]>([]),
     [error, setError] = useState('');
   const [date, setDate] = useState('2026-09-07'),
     [dark, setDark] = useState(true),
     [ew, setEW] = useState('west'),
     [ns, setNS] = useState('south');
-  const cutoff = historyStart();
-  const archive = latest && archiveForDate(latest, date, cutoff);
-  const [loaded, setLoaded] = useState<{ file: string; data: Data } | null>(null);
-  const [failedArchive, setFailedArchive] = useState('');
-  const data = archive ? (loaded?.file === archive ? loaded.data : null) : latest;
-  useEffect(() => {
-    if (!archive || archive === loaded?.file) return;
-    const controller = new AbortController();
-    setFailedArchive('');
-    fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/data/${archive}`, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw Error();
-        return response.json();
-      })
-      .then((snapshot) => {
-        if (!controller.signal.aborted) setLoaded({ file: archive, data: normalizeVancouverTimes(snapshot as Data) });
-      })
-      .catch(() => { if (!controller.signal.aborted) setFailedArchive(archive); });
-    return () => controller.abort();
-  }, [archive, loaded?.file]);
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const scheduleDate = timetableDate(date, today);
   const [selected, setSelected] = useState(''),
     [picks, setPicks] = useState<Record<string, string>>({}),
     [pinnedStop, setPinnedStop] = useState<Stop>(),
@@ -472,7 +447,7 @@ export default function Home() {
       ),
     ])
       .then(([d, s]) => {
-        setLatest(normalizeVancouverTimes(d as Data));
+        setData(normalizeVancouverTimes(d as Data));
         setStates(s as { name: string; path: string }[]);
         setDate(format(new Date(), 'yyyy-MM-dd'));
       })
@@ -490,10 +465,10 @@ export default function Home() {
     () =>
       data
         ? Object.fromEntries(
-            data.routes.map((r) => [r.id, available(data, r.id, date, ew, ns)]),
+            data.routes.map((r) => [r.id, available(data, r.id, scheduleDate, ew, ns)]),
           )
         : {},
-    [data, date, ew, ns],
+    [data, scheduleDate, ew, ns],
   );
   const shown = useMemo(
     () => (data ? visibleTrips(data, choices, picks) : []),
@@ -520,10 +495,8 @@ export default function Home() {
       });
   }, [data, choices, selected, date]);
   useEffect(() => { setPreviewStop(undefined); }, [trip]);
-  const firstScheduleDate = latest?.meta.history?.[0]?.start
-    ?? latest?.meta.effectiveFrom ?? latest?.meta.generated.slice(0, 10);
-  const beforeArchive = date < cutoff || (!!firstScheduleDate && date < firstScheduleDate);
-  const covered = !!data && !!trip && coversDate(data, trip, date, cutoff);
+  const covered = !!data && !!trip && coversDate(data, trip, scheduleDate);
+  const scheduled = covered && active(data, trip, scheduleDate);
   const epoch = useMemo(
     () =>
       serviceEpoch(
@@ -940,14 +913,18 @@ export default function Home() {
                     <span>TRAIN {trip.number}</span>
                     <strong>{trip.direction}bound</strong>
                   </div>
-                  {(!covered || !active(data!, trip, date)) && (
+                  {date < today ? (
+                    <p className="notice">
+                      {scheduled
+                        ? `Estimated train times based on the ${coverageDates.format(new Date(scheduleDate))} schedule.`
+                        : 'Estimated train times based on a representative timetable.'}
+                    </p>
+                  ) : !scheduled && (
                     <p className="notice">
                       {covered
                         ? 'This train does not run on this date.'
                         : 'Schedule data is unavailable for this date.'}{' '}
-                      {beforeArchive
-                        ? 'Using the latest published timetable to estimate daylight for this date.'
-                        : 'Showing a representative timetable to estimate daylight.'}
+                      Showing a representative timetable to estimate daylight.
                     </p>
                   )}
                   <div className="stop-list">
@@ -1132,7 +1109,7 @@ export default function Home() {
             </div>
             {!data && (
               <div className="map-message" role="status">
-                {error || (archive && failedArchive === archive ? 'Historical schedule could not be loaded. Reload to try again.' : 'Loading Amtrak routes and schedules…')}
+                {error || 'Loading Amtrak routes and schedules…'}
               </div>
             )}
             {hover && data && (
@@ -1357,11 +1334,11 @@ export default function Home() {
             <li><a href="https://github.com/topojson/us-atlas" target="_blank" rel="noreferrer">US Atlas state boundaries</a></li>
             <li><a href="https://github.com/mourner/suncalc" target="_blank" rel="noreferrer">SunCalc daylight calculations</a></li>
           </ul>
-          {latest && <ScheduleCoverage data={latest} cutoff={cutoff} />}
-          {latest && (
+          {data && <ScheduleCoverage data={data} today={today} />}
+          {data && (
             <p>Schedule data last updated{' '}
-              <time dateTime={latest.meta.generated.slice(0, 10)}>
-                {new Date(latest.meta.generated.slice(0, 10)).toLocaleDateString('en-US', {
+              <time dateTime={data.meta.generated.slice(0, 10)}>
+                {new Date(data.meta.generated.slice(0, 10)).toLocaleDateString('en-US', {
                   dateStyle: 'long', timeZone: 'UTC',
                 })}
               </time>.

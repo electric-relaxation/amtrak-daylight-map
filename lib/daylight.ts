@@ -68,8 +68,7 @@ export type Data = {
   calendars: Record<string, { start: string; end: string; days: number[] }>;
   exceptions: Record<string, Record<string, number>>;
 };
-// Normalize each edition on load so archived and newly downloaded timetables
-// use the same stop times in the sidebar, map interpolation and station dots.
+// Normalize once on load so the sidebar, map and station dots use the same times.
 export function normalizeVancouverTimes(data: Data): Data {
   const station = data.stops.VAN;
   if (station?.state !== 'WA' || station.tz !== 'America/Vancouver') return data;
@@ -109,23 +108,20 @@ export function normalizeVancouverTimes(data: Data): Data {
 export function iso(d: Date) {
   return d.toISOString().slice(0, 10);
 }
-export function historyStart(today = new Date()) {
-  const cutoff = new Date(today);
-  cutoff.setUTCDate(cutoff.getUTCDate() - 90);
-  const januaryFirst = Date.UTC(today.getUTCFullYear(), 0, 1);
-  return iso(new Date(Math.min(januaryFirst, cutoff.getTime())));
+// Only shift the service calendar. Solar calculations and stop dates always
+// use the selected day. Whole weeks preserve weekdays across leap years and DST.
+export function timetableDate(date: string, today: string) {
+  if (date >= today) return date;
+  const period = 52 * 7 * 86400000;
+  const start = Date.parse(date);
+  const periods = Math.ceil((Date.parse(today) - start) / period);
+  return iso(new Date(start + periods * period));
 }
 
-export function archiveForDate(data: Data, date: string, cutoff: string) {
-  if (date < cutoff) return undefined;
-  return data.meta.history?.find((entry) => date >= entry.start && date < entry.endExclusive)?.file;
-}
-
-export function coversDate(data: Data, trip: Trip, date: string, cutoff: string) {
+export function coversDate(data: Data, trip: Trip, date: string) {
   const key = date.replaceAll('-', '');
   const feed = data.meta.feeds.find((f) => f.id === trip.feed);
-  return date >= cutoff && date >= (data.meta.effectiveFrom ?? data.meta.generated.slice(0, 10))
-    && !!feed && key >= feed.serviceFrom && key <= feed.serviceThrough;
+  return !!feed && key >= feed.serviceFrom && key <= feed.serviceThrough;
 }
 
 export function active(data: Data, t: Trip, date: string) {
