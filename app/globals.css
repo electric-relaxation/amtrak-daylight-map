@@ -672,6 +672,7 @@ h1 {
 }
 .stop-row {
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;
   width: 100%;
@@ -726,15 +727,15 @@ h1 {
   height: 1px;
   background: var(--border);
 }
-.stop-row.selected {
-  isolation: isolate;
-}
-.stop-row.selected::after {
+.stop-row:is(.selected, [data-preview])::after {
   content: '';
   position: absolute;
   inset: 0 -8px;
   z-index: -1;
   background: var(--muted);
+}
+.stop-row[data-preview]:not(.selected)::after {
+  opacity: 0.55;
 }
 .about-panel {
   position: absolute;

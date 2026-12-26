@@ -311,8 +311,12 @@ export default function Home() {
       y: oy + (view.y + y * view.k) * scale,
     };
   }
-  function pinStation(station: Stop) {
+  function toggleStationPin(station: Stop) {
     setHover(null);
+    if (pinnedStop?.id === station.id) {
+      setPinnedStop(undefined);
+      return;
+    }
     setPinnedStop(station);
     const { x, y } = stationPoint(station);
     if (x < 0 || x > mapWidth || y < 0 || y > mapHeight) {
@@ -938,7 +942,8 @@ export default function Home() {
                               (pin?.id === station.id ? 'selected' : '')
                             }
                             aria-label={detail}
-                            aria-current={pin?.id === station.id}
+                            aria-pressed={pin?.id === station.id}
+                            data-preview={previewStop === station || undefined}
                             title={detail}
                             onPointerEnter={(event) => {
                               if (event.pointerType !== 'touch') setPreviewStop(station);
@@ -948,7 +953,7 @@ export default function Home() {
                               if (event.currentTarget.matches(':focus-visible')) setPreviewStop(station);
                             }}
                             onBlur={() => setPreviewStop(current => current === station ? undefined : current)}
-                            onClick={() => pinStation(station)}
+                            onClick={() => toggleStationPin(station)}
                           >
                             <span
                               className="stop-dot"
@@ -1346,7 +1351,7 @@ export default function Home() {
             <dt>Pan</dt><dd>Drag the map.</dd>
             <dt>Zoom</dt><dd>Scroll, pinch, or use the + and − buttons. Double-click to zoom in.</dd>
             <dt>Focus</dt><dd>Select a route on the map or in the route list. On shared track, choose a route from the popup.</dd>
-            <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap the stop to pin its label.</dd>
+            <dt>Stations</dt><dd>Hover over a stop in the list to highlight it on the map. Click or tap to pin its label, then select the same stop again to remove it.</dd>
             <dt>Clear focus</dt><dd>Click or tap empty map space, or press Esc.</dd>
           </dl>
           <h3>Sources</h3>
