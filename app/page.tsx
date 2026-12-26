@@ -202,17 +202,18 @@ const coverageDates = new Intl.DateTimeFormat('en-US', {
 });
 
 function ScheduleCoverage({ data, today }: { data: Data; today: string }) {
-  const formatRange = (start: string, end: string) =>
-    coverageDates.formatRange(new Date(start), new Date(end));
+  const isoDate = (day: string) => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
   return (
     <>
       <h3>Schedule coverage</h3>
       <ul>
         {data.meta.feeds.map((feed) => {
-          const isoDate = (day: string) => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
           const start = [today, isoDate(feed.serviceFrom)].sort()[1];
           const end = isoDate(feed.serviceThrough);
-          return start <= end && <li key={feed.id}>{feed.name} · {formatRange(start, end)}</li>;
+          const coverage = today > end
+            ? `Schedule unavailable after ${coverageDates.format(new Date(end))}`
+            : coverageDates.formatRange(new Date(start), new Date(end));
+          return <li key={feed.id}>{feed.name} · {coverage}</li>;
         })}
       </ul>
       <p>
